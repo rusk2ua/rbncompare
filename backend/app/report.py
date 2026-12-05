@@ -256,6 +256,16 @@ def stations_section(ctx):
         rows.append([f"<b>{e(r.call)}</b>", e(pos.replace(", approximate center", "")), e(r.category), e(used)])
     out = [("h2", "1. The stations"),
            ("table", ["Call", "Location", "Category", "Position used for distances"], rows, [1, 2, 2, 2])]
+    fromlog = [r.call for _, r in st.iterrows() if "(from the log)" in str(r.position)]
+    approx = [r.call for _, r in st.iterrows() if "approximate" in str(r.position)]
+    loc = ("Locations use the most precise information given: a grid square, then an ARRL/RAC section, then a state "
+           "or province.")
+    if fromlog:
+        loc += f" The location for {joinand(fromlog)} came from {'its log' if len(fromlog) == 1 else 'their logs'}."
+    if approx:
+        loc += (f" {joinand(approx)} {'is' if len(approx) == 1 else 'are'} placed at the approximate center of a "
+                f"section, state or province, which can be hundreds of km off; that affects only the distance "
+                f"figures, not the same-skimmer comparisons.")
     det = [c for c in ctx.calls if "detected" in str(ctx.catlabel.get(c, ""))]
     text = ("Categories are as entered. Power is not known: every dB difference here is power, antenna, location "
             "and terrain together.")
@@ -265,6 +275,7 @@ def stations_section(ctx):
     if ctx.meta["not_heard"]:
         text += f" Not spotted in the contest window: {joinand(ctx.meta['not_heard'])}."
     out.append(("p", e(text)))
+    out.append(("p", e(loc)))
     return out
 
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.05 (locations)
+
+- Locations: a grid square field is offered for every contest, with the section or state list as the fallback. The most precise location is used, whether entered or read from an uploaded log: grid square, then ARRL/RAC section, then state or province. A log's location replaces a less precise one entered on the form, and the upload line and the report say so.
+- US English spelling throughout.
+
 ## 2026.12.05 (report)
 
 - The PDF and HTML reports are now a written report in the layout of the CQWW CW 2026 RBN study: a short version with the headline results, the stations, how the RBN sees a contest station and how spots were screened, radio conditions, when and where each station called CQ (with a paragraph per station), signal strength by band and receive region with direct-pair tables, reach, what each station can take away, caveats, and appendices. Every sentence is generated from the tables.

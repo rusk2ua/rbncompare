@@ -61,6 +61,10 @@
       <h2><span class="step">2</span> Stations</h2>
       <p class="hint">The first station is the reference the others are compared with. Calls must match the RBN exactly
         (portable forms such as /7 are reported separately).</p>
+      <p class="hint">Location: enter the grid square if you know it. States and provinces are large (Pittsburgh to
+        Philadelphia, or Buffalo to New York City, is hundreds of km), which skews distances and sunrise times; a grid
+        square is far more precise. The most precise location wins: grid square, then ARRL/RAC section, then state,
+        including any found in an uploaded log.</p>
       <div id="stations"></div>
       <button type="button" class="secondary" id="add-station">Add a station</button>
     </section>
@@ -112,9 +116,11 @@
         </select>
       </label>
       <label class="band-wrap" hidden>Band <select class="band"><option value="">Detect from spots</option></select></label>
-      <label class="pos-wrap"><span class="pos-label">Location</span>
+      <label>Grid square (best, if known)
+        <input type="text" class="pos-grid" maxlength="6" placeholder="FN12" spellcheck="false" autocomplete="off">
+      </label>
+      <label class="pos-wrap"><span class="pos-label">or state / province</span>
         <select class="pos-select"></select>
-        <input type="text" class="pos-grid" maxlength="6" placeholder="FN12" hidden spellcheck="false">
       </label>
     </div>
     <div class="row cab-row">

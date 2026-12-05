@@ -159,7 +159,9 @@ def cabrillo_summary(user, ev):
     except cabrillo.CabrilloError as e:
         raise HttpError(400, f"can't read this log: {e}")
     q = lg["qsos"]
+    best = places.best(None, lg["position"])
     return {"id": uid, "call": lg["call"], "category": lg["category"], "position": lg["position"],
+            "position_best": {k: best[k] for k in ("kind", "value", "label")},
             "contest": lg["header"].get("CONTEST", ""), "qsos": len(q), "first": q.time.min(), "last": q.time.max(),
             "bands": sorted(q.band.dropna().unique().tolist()), "bad_lines": lg["bad_lines"]}
 
@@ -175,20 +177,28 @@ def _station(s, contest, user):
     if cat["type"] == "sosb" and band not in contest["bands"]:
         band = None   # not given (or not a band of this contest): detected from the spots or the log
     pos = s.get("position") or {}
-    kind = pos.get("kind", "none")
-    if kind not in ("grid", "state", "section", "none"):
+    if pos.get("kind", "none") not in ("grid", "state", "section", "none"):
         raise HttpError(400, f"{call}: unknown position type")
-    if kind == "grid" and contest["location"] != "grid":
-        raise HttpError(400, f"{call}: this contest doesn't use grid squares; choose a state or section")
-    lat, lon, label = places.resolve(kind, pos.get("value", ""))
-    if kind != "none" and lat is None:
-        raise HttpError(400, f"{call}: {label}")
     cab = s.get("cabrillo")
     if cab and (not ID_RE.match(str(cab)) or not storage.exists(f"users/{user}/cabrillo/{cab}.log")):
         raise HttpError(400, f"{call}: Cabrillo log not found; upload it again")
+    logpos = {}
+    if cab:
+        import cabrillo
+        try:
+            logpos = cabrillo.parse(storage.get_bytes(f"users/{user}/cabrillo/{cab}.log"))["position"]
+        except cabrillo.CabrilloError:
+            logpos = {}
+    try:
+        b = places.best(pos, logpos)    # grid square, then ARRL/RAC section, then state; form or log
+    except ValueError as e:
+        raise HttpError(400, f"{call}: {e}")
+    if pos.get("kind") in ("state", "section") and pos.get("value") and not b["value"]:
+        raise HttpError(400, f"{call}: '{pos['value']}' is not a known {pos['kind']}")
+    lat, lon, label = b["lat"], b["lon"], b["label"]
     return {"call": call, "category": {"type": cat["type"], "band": band if cat["type"] == "sosb" else None},
-            "position": {"kind": kind, "value": str(pos.get("value", "")).upper()[:6]}, "lat": lat, "lon": lon,
-            "position_label": label, "cabrillo": cab or None}
+            "position": {"kind": b["kind"], "value": b["value"][:6], "source": b["source"]}, "lat": lat, "lon": lon,
+            "position_label": label, "position_note": b["note"], "cabrillo": cab or None}
 
 
 def new_job(user, ev):

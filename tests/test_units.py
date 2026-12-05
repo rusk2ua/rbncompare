@@ -10,6 +10,7 @@ import cabrillo
 import contests
 import db
 import places
+import storage
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -121,14 +122,40 @@ def test_call_validation(call, ok):
         api.CALL_RE.match(call) and 3 <= len(call) <= 15)
 
 
-def test_job_rejects_ssb_and_grid_in_state_contest():
+def test_job_rejects_ssb():
     r = api.handle(ev("POST", "/api/jobs", body={"contest": "cqww-ssb-2026", "stations": [{"call": "K2XYZ"}],
                                                  "formats": ["pdf"]}))
     assert r["statusCode"] == 400 and "SSB" in r["body"]
+
+
+def test_position_precedence_grid_then_section_then_state():
+    """Grid square beats ARRL section beats state, whether entered or read from the log."""
+    b = places.best({"grid": "", "kind": "state", "value": "PA"}, {"section": "WPA", "state": "PA"})
+    assert (b["kind"], b["value"], b["source"]) == ("section", "WPA", "log")
+    assert "more precise than the PA entered" in b["note"] and b["label"].endswith("(from the log)")
+    b = places.best({"grid": "", "kind": "state", "value": "PA"}, {"grid": "FN20", "section": "EPA"})
+    assert (b["kind"], b["value"], b["source"]) == ("grid", "FN20", "log")
+    b = places.best({"grid": "en90", "kind": "state", "value": "PA"}, {"grid": "FN20"})
+    assert (b["kind"], b["value"], b["source"]) == ("grid", "EN90", "form") and b["note"] == ""
+    b = places.best({"kind": "state", "value": "ON"}, {})
+    assert (b["kind"], b["source"]) == ("state", "form")
+    assert places.best({}, {})["kind"] == "none"
+    with pytest.raises(ValueError):
+        places.best({"grid": "FN1"}, {})
+
+
+def test_grid_accepted_in_any_contest_and_log_location_used():
     c = contests.get("cqww-cw-2026")
+    s = api._station({"call": "K2XYZ", "category": {"type": "soab"},
+                      "position": {"grid": "FN12", "kind": "state", "value": "NY"}}, c, "u1")
+    assert s["position"] == {"kind": "grid", "value": "FN12", "source": "form"}
+    storage.put_bytes("users/u1/cabrillo/" + "c" * 32 + ".log", (ROOT / "tests/data/sample.log").read_bytes())
+    s = api._station({"call": "K2XYZ", "category": {"type": "soab"}, "position": {"kind": "state", "value": "NY"},
+                      "cabrillo": "c" * 32}, c, "u1")
+    assert s["position"] == {"kind": "grid", "value": "FN12", "source": "log"}
+    assert s["position_label"] == "grid FN12 (from the log)" and "more precise than the NY entered" in s["position_note"]
     with pytest.raises(api.HttpError):
-        api._station({"call": "K2XYZ", "category": {"type": "soab"}, "position": {"kind": "grid", "value": "FN12"}},
-                     c, "u1")
+        api._station({"call": "K2XYZ", "category": {"type": "soab"}, "position": {"grid": "XYZ"}}, c, "u1")
 
 
 def test_extension_rules(monkeypatch):

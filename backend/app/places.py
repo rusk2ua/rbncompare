@@ -100,6 +100,46 @@ def resolve(kind, value):
     return None, None, f"'{v}' is not a known {kind}"
 
 
+PRECISION = ["grid", "section", "state"]
+
+
+def best(form=None, log=None):
+    """The most precise position from the form and the Cabrillo log: grid square, then ARRL/RAC section, then state.
+
+    Large states and provinces span hundreds of km (Pittsburgh to Philadelphia, Buffalo to NYC), which shifts
+    distances and sunrise times; a grid square removes most of that. form: {"grid", "kind", "value"} as entered
+    (kind is the contest's list, section or state). log: cabrillo.position() output, {"grid", "section", "state"}.
+    Returns {"kind", "value", "lat", "lon", "label", "source", "note"}; a form grid that isn't a grid square raises
+    ValueError so the user can correct it.
+    """
+    form, log = form or {}, log or {}
+    fg = str(form.get("grid") or "").strip().upper()
+    if form.get("kind") == "grid":                      # older clients sent the grid as kind/value
+        fg = fg or str(form.get("value") or "").strip().upper()
+    if fg and not grid_to_latlon(fg):
+        raise ValueError(f"'{fg}' is not a grid square (4 or 6 characters, e.g. FN12 or FN12ab)")
+    fkind = form.get("kind") if form.get("kind") in ("section", "state") else None
+    fval = str(form.get("value") or "").strip().upper()
+    cands = [("grid", fg, "form"), ("grid", log.get("grid"), "log"),
+             ("section", fval if fkind == "section" else "", "form"), ("section", log.get("section"), "log"),
+             ("state", fval if fkind == "state" else "", "form"), ("state", log.get("state"), "log")]
+    entered = next(((k, v) for k, v, src in cands if v and src == "form"), None)
+    for kind, v, src in cands:
+        if not v or v == "DX":
+            continue
+        lat, lon, label = resolve(kind, v)
+        if lat is None:
+            continue
+        note = ""
+        if src == "log":
+            label += " (from the log)"
+            note = (f"Location from the log: {label.replace(' (from the log)', '')}"
+                    + (f", more precise than the {entered[1]} entered" if entered else "") + ".")
+        return {"kind": kind, "value": v, "lat": lat, "lon": lon, "label": label, "source": src, "note": note}
+    return {"kind": "none", "value": "", "lat": None, "lon": None, "label": "not placed (no position given)",
+            "source": "none", "note": ""}
+
+
 def options(kind):
     """Drop-down choices for the frontend."""
     if kind == "grid":

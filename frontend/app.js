@@ -133,7 +133,7 @@ function contestChanged() {
   const c = currentContest();
   const info = $('#contest-info');
   if (!c) { info.textContent = ''; } else {
-    const where = {grid: 'grid square', section: 'ARRL/RAC section', state: 'state or province'}[c.location];
+    const where = {grid: 'grid square (the exchange)', section: 'grid square, else ARRL/RAC section', state: 'grid square, else state or province'}[c.location];
     info.textContent = `${c.mode === 'MIXED' ? 'Mixed mode (CW and RTTY spots analyzed)' : c.mode} · ` +
       `${fmtDate(c.start)} to ${fmtDate(c.end)} UTC · bands ${c.bands.join(', ')} · exchange: ${c.exchange || 'n/a'} · ` +
       `station location by ${where}` + (c.missing_days.length ? ` · RBN data still needed for ${c.missing_days.join(', ')}` : '');
@@ -207,6 +207,7 @@ function addStation(prefill) {
   $('.remove', node).addEventListener('click', () => { node.remove(); renumber(); });
   $('.cab', node).addEventListener('change', (e) => e.target.files[0] && uploadCabrillo(node, e.target.files[0]));
   $('.call', node).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s/g, ''); });
+  $('.pos-grid', node).addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\s/g, ''); });
   updateStationFields(node);
   if (prefill) fillStation(node, prefill);
   renumber();
@@ -226,22 +227,18 @@ function updateStationFields(node) {
     ...bands.map((b) => el('option', {value: b, text: b})));
   bandSel.value = bands.includes(keep) ? keep : '';
   $('.band-wrap', node).hidden = $('.cat', node).value !== 'sosb';
-  const loc = c ? c.location : 'state';
+  // The grid field is always offered (most precise); the list is the fallback: sections for section contests,
+  // otherwise states and provinces.
+  const loc = c && c.location === 'section' ? 'section' : 'state';
   const sel = $('.pos-select', node);
-  const grid = $('.pos-grid', node);
-  $('.pos-label', node).textContent = {grid: 'Grid square', section: 'ARRL/RAC section', state: 'State / province'}[loc];
-  grid.hidden = loc !== 'grid';
-  sel.hidden = loc === 'grid';
-  if (loc !== 'grid' && state.me) {
-    const want = sel.dataset.kind !== loc;
-    if (want) {
-      const keepPos = sel.value;
-      const opts = state.me.places[loc] || [];
-      sel.replaceChildren(el('option', {value: '', text: 'Not given / outside W/VE'}),
-        ...opts.map((o) => el('option', {value: o.code, text: `${o.code} – ${o.name}`})));
-      sel.dataset.kind = loc;
-      if (opts.some((o) => o.code === keepPos)) sel.value = keepPos;
-    }
+  $('.pos-label', node).textContent = loc === 'section' ? 'or ARRL/RAC section' : 'or state / province';
+  if (state.me && sel.dataset.kind !== loc) {
+    const keepPos = sel.value;
+    const opts = state.me.places[loc] || [];
+    sel.replaceChildren(el('option', {value: '', text: 'Not given / outside W/VE'}),
+      ...opts.map((o) => el('option', {value: o.code, text: `${o.code} – ${o.name}`})));
+    sel.dataset.kind = loc;
+    if (opts.some((o) => o.code === keepPos)) sel.value = keepPos;
   }
 }
 
@@ -252,11 +249,13 @@ function fillStation(node, info) {
     updateStationFields(node);
     if (info.category.band) $('.band', node).value = info.category.band;
   }
-  const c = currentContest();
+  // Positions from a log: grid square first, then ARRL/RAC section, then state (the server applies the same order).
   const p = info.position || {};
-  if (c && c.location === 'grid' && p.grid) $('.pos-grid', node).value = p.grid;
-  else if (c && p[c.location]) $('.pos-select', node).value = p[c.location];
-  else if (c && c.location === 'state' && p.section) $('.pos-select', node).value = p.section.length === 2 ? p.section : '';
+  const sel = $('.pos-select', node);
+  if (p.grid) $('.pos-grid', node).value = p.grid;
+  const has = (v) => v && Array.from(sel.options).some((o) => o.value === v);
+  const pick = [p.section, p.state, p.section && p.section.length === 2 ? p.section : null].find(has);
+  if (pick) sel.value = pick;
 }
 
 async function uploadCabrillo(node, file) {
@@ -270,8 +269,12 @@ async function uploadCabrillo(node, file) {
     node.dataset.cabrillo = up.id;
     fillStation(node, s);
     st.className = 'cab-status ok';
+    const b = s.position_best || {};
     st.textContent = `${s.call}: ${s.qsos.toLocaleString()} QSOs, ${fmtDate(s.first)} to ${fmtDate(s.last)}` +
-      (s.contest ? ` (${s.contest})` : '') + '. Spots will be checked against this log.';
+      (s.contest ? ` (${s.contest})` : '') + '. Spots will be checked against this log. ' +
+      (b.kind && b.kind !== 'none'
+        ? `Location from the log: ${b.label}${b.kind === 'grid' ? ' (most precise)' : '; add the grid square if you know it'}.`
+        : 'The log gives no location; enter the grid square if you know it.');
   } catch (e) {
     delete node.dataset.cabrillo;
     st.className = 'cab-status bad';
@@ -284,11 +287,12 @@ function readStations() {
   const c = currentContest();
   return $$('.station').map((n) => {
     const type = $('.cat', n).value;
-    const loc = c ? c.location : 'state';
-    const value = loc === 'grid' ? $('.pos-grid', n).value.trim() : $('.pos-select', n).value;
+    const sel = $('.pos-select', n);
+    const grid = $('.pos-grid', n).value.trim().toUpperCase();
+    const value = sel.value;
     return {call: $('.call', n).value.trim().toUpperCase(),
       category: {type, band: type === 'sosb' ? ($('.band', n).value || null) : null},
-      position: value ? {kind: loc, value} : {kind: 'none'},
+      position: {grid, kind: value ? (sel.dataset.kind || 'state') : 'none', value},
       cabrillo: n.dataset.cabrillo || null};
   }).filter((s) => s.call);
 }
