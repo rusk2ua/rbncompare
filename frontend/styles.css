@@ -69,3 +69,6 @@ button:disabled { opacity: .55; cursor: default; }
 .elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
 .quota { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 6px; font-size: 14.5px; }
 .quota button.secondary { margin-top: 0; padding: 5px 12px; font-size: 14px; }
+.bg { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
+.top, main, .foot { position: relative; }
+.intro h1, .intro p { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }

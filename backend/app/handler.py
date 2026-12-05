@@ -22,3 +22,8 @@ def analyze(event, context):
 def report(event, context):
     import costreport
     return costreport.report(event)
+
+
+def stats(event, context):
+    import usage
+    return usage.aggregate()

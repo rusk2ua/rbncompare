@@ -8,9 +8,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 <script src="config.js"></script>
+<script src="paths.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
+<canvas id="bg" class="bg" aria-hidden="true"></canvas>
 <header class="top">
   <div class="brand"><a href="https://github.com/rusk2ua/rbncompare" rel="noopener" target="_blank">rbncompare</a> by K2UA</div>
   <div class="who" id="who" hidden>
@@ -127,6 +129,7 @@
   Data: <a href="https://www.reversebeacon.net/" rel="noopener" target="_blank">Reverse Beacon Network</a>.
   Contest dates from each sponsor's rules; geomagnetic data from GFZ Potsdam.
   RBN files are kept for everyone; your Cabrillo logs and results are private and deleted after the period shown.
+  <br><span id="bg-note"></span><a href="stats/">Usage statistics</a>
 </footer>
 </body>
 </html>

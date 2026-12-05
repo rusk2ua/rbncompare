@@ -156,8 +156,9 @@ window.RBNCOMPARE_CONFIG = {
   cognitoDomain: "$(output CognitoDomain)"
 };
 EOF
+# stats/data.json and stats/bg.json are written by the stats function, not deployed: never delete them.
 aws s3 sync "$build/" "s3://$SITE_BUCKET/" --delete --exclude "*.html" --exclude "config.js" \
-  --cache-control "public, max-age=300" --region "$REGION"
+  --exclude "stats/data.json" --exclude "stats/bg.json" --cache-control "public, max-age=300" --region "$REGION"
 aws s3 cp "$build/config.js" "s3://$SITE_BUCKET/config.js" --cache-control "no-cache" \
   --content-type "application/javascript" --region "$REGION"
 aws s3 sync "$build/" "s3://$SITE_BUCKET/" --exclude "*" --include "*.html" --cache-control "no-cache" \
@@ -167,10 +168,19 @@ rm -rf "$build"
 say "Invalidating the CloudFront cache"
 aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "/*" --query Invalidation.Id --output text
 
+say "Refreshing the stats dashboard"
+stats_out="$(mktemp)"
+if aws lambda invoke --region "$REGION" --function-name "$(output StatsFunctionName)" "$stats_out" >/dev/null 2>&1; then
+  echo "    $URL/stats/ updated ($(cat "$stats_out"))"
+else
+  echo "WARNING: couldn't refresh the stats now; the hourly job will."
+fi
+rm -f "$stats_out"
+
 # ------------------------------------------------------------------ cost housekeeping
 tidy_images() {
   local fn image_uri repo repo_arn keep="${KEEP_IMAGES:-3}"
-  for fn in ApiFunction IngestFunction AnalysisFunction ReportFunction; do
+  for fn in ApiFunction IngestFunction AnalysisFunction ReportFunction StatsFunction; do
     image_uri=$(aws lambda get-function --region "$REGION" --function-name \
       "$(aws cloudformation describe-stack-resource --region "$REGION" --stack-name "$STACK_NAME" \
           --logical-resource-id "$fn" --query StackResourceDetail.PhysicalResourceId --output text)" \

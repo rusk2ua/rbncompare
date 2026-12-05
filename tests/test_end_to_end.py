@@ -80,3 +80,17 @@ def test_single_band_detected_from_spots():
     assert row.category == "Single op, single band (15m, detected from spots)"
     kept = r["tables"]["spots_kept"]
     assert set(kept[kept.call == "K6LL"].band) == {"15m"}
+
+
+def test_job_feeds_the_stats(tmp_path, monkeypatch):
+    """The analysis record from the jobs above carries no calls, and becomes stats and background paths."""
+    import usage
+    recs = [storage.get_json(k) for k in usage._list(f"usage/raw/")]
+    an = [r for r in recs if r.get("type") == "analysis" and r.get("status") == "ok"]
+    assert an, "the job tests above should have recorded an analysis"
+    text = json.dumps(an)
+    for c in ("K3LR", "K1DG", "KC1XX"):
+        assert c not in text
+    assert an[-1]["spots"] > 1000 and an[-1]["paths"] and an[-1]["bands"]
+    bg = usage.build_background({"d": {"events": an}})
+    assert bg["comparisons"] == len(an) and len(bg["paths"]) > 50

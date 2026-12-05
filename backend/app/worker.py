@@ -11,6 +11,7 @@ from decimal import Decimal
 import contests
 import db
 import storage
+import usage
 
 
 def _f(v):
@@ -37,11 +38,14 @@ def ingest_event(event):
             db.update(f"UPLOAD#{uid}", "meta", status=r["status"], day=r["day"], message=msg)
             if r["status"] == "ok":
                 db.count_usage("rbn_days_added")
+            usage.save("rbn_upload", {"status": r["status"], "day": r.get("day"), "rows": r.get("rows")})
         except ingest.IngestError as e:
             db.update(f"UPLOAD#{uid}", "meta", status="error", message=str(e))
+            usage.save("rbn_upload", {"status": "rejected"})
         except Exception as e:
             traceback.print_exc()
             db.update(f"UPLOAD#{uid}", "meta", status="error", message=f"processing failed ({type(e).__name__})")
+            usage.save("rbn_upload", {"status": "error"})
         finally:
             storage.delete(key)
 
@@ -99,8 +103,14 @@ def analyze(event):
         m = result["meta"]
         summary = {"heard": m["heard"], "not_heard": m["not_heard"], "spots_kept": m["spots_kept"],
                    "seconds": round(time.time() - started, 1)}
+        try:
+            usage.save("analysis", usage.analysis_record(user, job, result, summary["seconds"]))
+        except Exception as e:
+            print("usage summary failed:", repr(e))
         db.update(pk, sk, status="done", stage="Done", step=steps, outputs=keys, summary=summary, finished=dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z")
     except Exception as e:
         traceback.print_exc()
+        usage.save("analysis", usage.analysis_record(user, job, None, round(time.time() - started, 1),
+                                                     error=type(e).__name__))
         db.update(pk, sk, status="error", error=f"{type(e).__name__}: {str(e)[:300]}",
                   finished=dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z")

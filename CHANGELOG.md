@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.05 (stats)
+
+- Public usage page at `/stats/`, in the same design as the 10 GHz analyzer's: visits, comparisons, users, contests, bands, skimmer regions, outputs, run times, and a map of station-to-skimmer paths. Rebuilt hourly and after each deploy.
+- The home page background draws those paths (great circles from each compared station to the skimmers that heard it, summed over all comparisons) and the RBN's skimmers, with a slow animation that stops when the browser asks for reduced motion.
+- Anonymous usage records: no call signs, no email addresses; users and visitors are salted one-way hashes, and positions are rounded to 1 degree.
+
 ## 2026.12.05 (later)
 
 - Header: "rbncompare by K2UA", linking to the GitHub project.

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>rbncompare usage statistics</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stats.css">
+<script src="../paths.js" defer></script>
+<script src="stats.js" defer></script>
+</head>
+<body>
+<main class="viz-root">
+  <header class="page-head">
+    <div>
+      <h1>rbncompare &middot; usage</h1>
+      <p class="meta" id="meta">Loading&hellip;</p>
+    </div>
+    <a class="back" href="../">&larr; Back to rbncompare</a>
+  </header>
+
+  <p id="empty" class="empty" hidden>
+    No usage recorded yet. Statistics start with the first visit or comparison after this page was deployed, and
+    the page is rebuilt every hour (and after every deploy).
+  </p>
+
+  <div id="content" hidden>
+    <section class="tiles" id="tiles" aria-label="Headline numbers"></section>
+
+    <section class="panel">
+      <h2>Where the compared stations were heard</h2>
+      <p class="note">Every path from a compared station to a skimmer that heard it, summed over all comparisons
+        (positions rounded to 1&deg;; brighter lines carried more spots). Grey dots are RBN skimmers. No call signs
+        are kept.</p>
+      <div class="map-wrap"><canvas id="map" aria-label="Map of station-to-skimmer paths" role="img"></canvas></div>
+      <p class="note" id="mapNote"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Activity over time</h2>
+      <p class="note">Daily totals, last <span id="dailySpan"></span> days. Hover a bar for the date.</p>
+      <figure class="chart">
+        <figcaption>Home page visits per day</figcaption>
+        <div class="daily" id="visitsChart"></div>
+      </figure>
+      <figure class="chart">
+        <figcaption>Comparisons run per day</figcaption>
+        <div class="daily" id="comparisonsChart"></div>
+      </figure>
+      <details class="table-view">
+        <summary>By month (table)</summary>
+        <table id="monthly">
+          <thead><tr><th>Month</th><th>Visits</th><th>Comparisons</th><th>RBN uploads</th><th>Spots compared</th><th>Users</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </details>
+    </section>
+
+    <section class="grid-2">
+      <div class="panel">
+        <h2>Contests</h2>
+        <h3>Comparisons by contest</h3><div class="bars" id="contests"></div>
+        <h3>Mode</h3><div class="bars" id="modes"></div>
+        <h3>RBN data uploads</h3><div class="bars" id="uploads"></div>
+      </div>
+      <div class="panel">
+        <h2>What was heard</h2>
+        <h3>Spots compared, by band</h3><div class="bars" id="bands"></div>
+        <h3>Skimmers that heard the stations, by region <span class="hint">(summed over comparisons)</span></h3>
+        <div class="bars" id="regions"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="panel">
+        <h2>How people compare</h2>
+        <h3>Stations per comparison</h3><div class="bars" id="stationsPer"></div>
+        <h3>Category entered <span class="hint">(share of stations)</span></h3><div class="bars" id="categories"></div>
+        <h3>Logs</h3><div class="bars" id="withCabrillo"></div>
+        <h3>Location given as</h3><div class="bars" id="positionKinds"></div>
+      </div>
+      <div class="panel">
+        <h2>Outputs and users</h2>
+        <h3>Outputs chosen <span class="hint">(share of comparisons)</span></h3><div class="bars" id="outputs"></div>
+        <h3>Comparisons per user</h3>
+        <p class="note">Users are counted by an anonymous id. No email addresses or call signs are stored here.</p>
+        <div class="bars" id="repeatUsers"></div>
+        <h3>Failed comparisons</h3><div class="bars" id="errors"></div>
+      </div>
+    </section>
+  </div>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+</main>
+</body>
+</html>

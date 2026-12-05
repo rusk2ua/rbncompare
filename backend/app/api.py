@@ -13,6 +13,7 @@ import contests
 import db
 import places
 import storage
+import usage
 
 MAX_RBN_BYTES = 250 * 1024 * 1024
 MAX_CAB_BYTES = 5 * 1024 * 1024
@@ -77,6 +78,7 @@ def request_extension(user, ev):
         db.grant_extension(user["sub"])
     except db.ExtensionRefused as e:
         raise HttpError(429, str(e))
+    usage.save("extension", {"user": usage.user_id(user["sub"])})
     return me(user, ev)
 
 
@@ -138,6 +140,7 @@ def new_cabrillo_upload(user, ev):
         db.take(user["sub"], "cab")
     except db.QuotaExceeded:
         raise HttpError(429, f"daily limit reached ({db.LIMITS['cab']} Cabrillo files per day)")
+    usage.save("cabrillo", {"user": usage.user_id(user["sub"])})
     uid = uuid.uuid4().hex
     key = f"users/{user['sub']}/cabrillo/{uid}.log"
     return {"id": uid, "post": storage.presign_post(key, MAX_CAB_BYTES, "text/plain")}
@@ -287,6 +290,8 @@ ROUTES = {
 
 def handle(event):
     key = (event.get("requestContext", {}).get("http", {}).get("method"), event.get("routeKey", " ").split(" ", 1)[-1])
+    if key == ("POST", "/api/ping"):     # anonymous visit counter (no sign-in)
+        return usage.ping(event)
     fn = ROUTES.get(key)
     if not fn:
         return resp(404, {"error": "not found"})

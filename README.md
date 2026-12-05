@@ -36,6 +36,10 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - Daily limits per user: 4 RBN uploads, 10 comparisons and 20 Cabrillo logs. A user can ask for 3 more comparisons for the day; this is granted automatically, at most 5 days in a row.
   - A $20/month budget alert on the `app=rbncompare` cost tag.
   - Error alarms, and a cost and usage email on the 1st of each month.
+- **Usage statistics.** A public page at `/stats/` shows visits, comparisons, users, contests, bands and skimmer regions, outputs, run times, and a map of where the compared stations were heard. The same paths, summed over every comparison, draw the home page's background.
+  - Each comparison saves an anonymous record: contest, categories, outputs, run time, spots by band and region, and station-to-skimmer paths with both ends rounded to 1°. No call signs or email addresses are recorded; the user is a salted one-way hash.
+  - Visits are counted by `POST /api/ping` (no sign-in); a visitor is a hash of that day's IP and browser, so visitors can't be followed from day to day.
+  - A stats function compacts the records by day and publishes `stats/data.json` and `stats/bg.json` every hour.
 
 ## Layout
 
@@ -43,7 +47,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - one data bucket, the website bucket and CloudFront;
   - the HTTP API with a Cognito JWT authorizer;
   - the DynamoDB table (quotas, uploads, jobs);
-  - four Lambda functions from one container image;
+  - five Lambda functions from one container image (API, ingest, analysis, monthly report, hourly stats);
   - the budget, the alarms and the SNS topic.
 - `certificate.yaml`: the ACM certificate. It must be in us-east-1, because CloudFront only accepts certificates from there.
 - `deploy.sh`, `update-calendar.sh`, `invite-user.sh`, `verify-deployment.sh`: the scripts for running the site.
@@ -54,8 +58,9 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - `charts.py`, `outputs.py` and `narrative.py`: the reports.
   - `api.py`: the HTTP routes.
   - `worker.py`: background jobs.
+  - `usage.py`: anonymous usage records and the `/stats/` data.
   - `cabrillo.py`, `places.py` and `contests.py`: logs, positions and the calendar.
-- `frontend/`: the static site (plain HTML, CSS and JS; no libraries). `config.js` is written by `deploy.sh`.
+- `frontend/`: the static site (plain HTML, CSS and JS; no libraries). `config.js` is written by `deploy.sh`. `paths.js` draws the path map for the background and `/stats/`.
 - `tests/`: unit tests, plus an end-to-end test that runs a full five-station job on the CQWW CW 2026 data.
 
 ## Deploy

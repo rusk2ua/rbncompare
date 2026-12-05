@@ -426,4 +426,23 @@ async function start() {
   await loadJobs();
 }
 
+/* ------------------------------------------------------------------ background and visit count */
+// The background is drawn from stats/bg.json (rebuilt hourly): the paths from every station compared here to the
+// skimmers that heard it, summed and rounded to 1 degree; no calls. The ping counts the visit, anonymously.
+function background() {
+  if (!new URLSearchParams(location.search).has('code')) {
+    fetch('api/ping', {method: 'POST', body: '{}', keepalive: true}).catch(() => {});
+  }
+  fetch('stats/bg.json', {cache: 'no-cache'}).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d || !window.RbnPaths || !(d.paths.length || d.nodes.length)) return;
+    window.RbnPaths.draw($('#bg'), d, {strength: 1, centerLon: -40, centerLat: 28, latSpan: 175});
+    const n = d.comparisons;
+    $('#bg-note').textContent = n
+      ? `Background: ${d.paths.length.toLocaleString()} station-to-skimmer paths from ${n.toLocaleString()} ` +
+        `comparison${n === 1 ? '' : 's'} run here (${d.spots.toLocaleString()} spots), and the RBN's skimmers. `
+      : 'Background: the RBN\'s skimmers. Paths appear as comparisons are run. ';
+  }).catch(() => {});
+}
+
+background();
 start();
