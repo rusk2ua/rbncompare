@@ -26,7 +26,12 @@ MIN_PAIRS = 10
 
 def category_label(cat):
     lab = CATEGORY_LABELS.get(cat.get("type"), cat.get("type", ""))
-    return f"{lab} ({cat['band']})" if cat.get("type") == "sosb" and cat.get("band") else lab
+    if cat.get("type") == "sosb":
+        if not cat.get("band"):
+            return f"{lab} (band not found)"
+        how = {"spots": ", detected from spots", "log": ", from the log"}.get(cat.get("detected"), "")
+        return f"{lab} ({cat['band']}{how})"
+    return lab
 
 
 def km(lat1, lon1, lat2, lon2):
@@ -132,12 +137,10 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None)
     t = t.sort_values(["call", "date"]).reset_index(drop=True)
 
     # ---------- 0. screening ----------
+    # Each spot is first checked against the station's log (QSO on that band within 10 min) or, without a log,
+    # for a second skimmer; then contest bands, and single-band entries' band (detected when not given).
     t["reason"] = ""
     t.loc[~t.band.isin(bands), "reason"] = "not a contest band"
-    for c in CALLS:
-        cat = st[c]["category"]
-        if cat.get("type") == "sosb" and cat.get("band"):
-            t.loc[(t.call == c) & (t.band != cat["band"]) & (t.reason == ""), "reason"] = "off-band for single-band entry"
     t["check"] = False
     for c in CALLS:
         log = st[c].get("log")
@@ -146,10 +149,27 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None)
             continue
         if log is not None and len(log):
             t.loc[m, "check"] = in_log(t[m], log)
-            t.loc[m & ~t.check & (t.reason == ""), "reason"] = "no logged QSO on that band within 10 min"
         else:
             t.loc[m, "check"] = pd.concat([corroborated(g) for _, g in t[m].groupby("band")])
-            t.loc[m & ~t.check & (t.reason == ""), "reason"] = "uncorroborated (single skimmer)"
+    for c in CALLS:
+        cat = dict(st[c]["category"])
+        if cat.get("type") != "sosb":
+            continue
+        if not cat.get("band"):
+            log = st[c].get("log")
+            if log is not None and len(log):
+                counts, how = log[log.band.isin(bands)].band.value_counts(), "log"
+            else:
+                counts, how = t[(t.call == c) & t.check & t.band.isin(bands)].band.value_counts(), "spots"
+            if len(counts):
+                cat.update(band=counts.idxmax(), detected=how)
+                st[c]["category"] = cat
+        if cat.get("band"):
+            t.loc[(t.call == c) & (t.band != cat["band"]) & (t.reason == ""), "reason"] = "off-band for single-band entry"
+    for c in CALLS:
+        m = (t.call == c) & ~t.check & (t.reason == "")
+        t.loc[m, "reason"] = ("no logged QSO on that band within 10 min" if st[c].get("log") is not None
+                              else "uncorroborated (single skimmer)")
     t["valid"] = t.reason == ""
     scr = t.groupby(["call", "band"]).agg(raw=("valid", "size"), kept=("valid", "sum")).reset_index()
     scr["dropped"] = scr.raw - scr.kept

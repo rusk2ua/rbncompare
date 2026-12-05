@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand">rbncompare</div>
+  <div class="brand"><a href="https://github.com/rusk2ua/rbncompare" rel="noopener" target="_blank">rbncompare</a> by K2UA</div>
   <div class="who" id="who" hidden>
     <span id="who-email"></span>
     <button type="button" class="link" id="signout">Sign out</button>
@@ -73,11 +73,20 @@
         <label><input type="checkbox" value="png"> Infographic (PNG)</label>
       </div>
       <button type="button" class="primary" id="run">Run the comparison</button>
+      <div class="run-progress" id="run-progress" hidden>
+        <progress id="run-bar" max="1" value="0"></progress>
+        <span id="run-stage"></span> <span class="elapsed" id="run-elapsed"></span>
+      </div>
       <p class="status" id="run-status" role="status"></p>
     </section>
 
     <section class="card">
       <h2>Your comparisons</h2>
+      <div class="quota">
+        <span id="quota-line"></span>
+        <button type="button" class="secondary" id="extend" hidden>Request 3 more for today</button>
+        <span class="hint" id="extend-note"></span>
+      </div>
       <p class="hint" id="jobs-hint"></p>
       <div id="jobs"></div>
     </section>
@@ -100,7 +109,7 @@
           <option value="checklog">Checklog / not stated</option>
         </select>
       </label>
-      <label class="band-wrap" hidden>Band <select class="band"></select></label>
+      <label class="band-wrap" hidden>Band <select class="band"><option value="">Detect from spots</option></select></label>
       <label class="pos-wrap"><span class="pos-label">Location</span>
         <select class="pos-select"></select>
         <input type="text" class="pos-grid" maxlength="6" placeholder="FN12" hidden spellcheck="false">

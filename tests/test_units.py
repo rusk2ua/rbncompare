@@ -129,3 +129,61 @@ def test_job_rejects_ssb_and_grid_in_state_contest():
     with pytest.raises(api.HttpError):
         api._station({"call": "K2XYZ", "category": {"type": "soab"}, "position": {"kind": "grid", "value": "FN12"}},
                      c, "u1")
+
+
+def test_extension_rules(monkeypatch):
+    """3 extra analyses a day on request, at most 5 days in a row; other quotas unchanged."""
+    import datetime as _dt
+    user = "u-ext"
+    base = db.LIMITS["jobs"]
+    days = [_dt.datetime(2026, 12, d, 12, tzinfo=_dt.UTC) for d in range(1, 9)]
+
+    class Clock(_dt.datetime):
+        now_value = days[0]
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_value
+
+    monkeypatch.setattr(db.dt, "datetime", Clock)
+    granted = []
+    for d in days[:7]:
+        Clock.now_value = d
+        try:
+            db.grant_extension(user)
+            granted.append(d.day)
+        except db.ExtensionRefused:
+            pass
+        if d.day in granted:
+            assert db.limit(user, "jobs") == base + db.EXTENSION_JOBS
+            assert db.limit(user, "rbn") == db.LIMITS["rbn"] and db.limit(user, "cab") == db.LIMITS["cab"]
+            with pytest.raises(db.ExtensionRefused):
+                db.grant_extension(user)   # once a day
+    assert granted == [1, 2, 3, 4, 5, 7]   # day 6 refused after five in a row; the run restarts on day 7
+
+
+def test_extension_lets_more_jobs_through():
+    user = "u-ext2"
+    for _ in range(db.LIMITS["jobs"]):
+        db.take(user, "jobs")
+    with pytest.raises(db.QuotaExceeded):
+        db.take(user, "jobs")
+    db.grant_extension(user)
+    for _ in range(db.EXTENSION_JOBS):
+        db.take(user, "jobs")
+    with pytest.raises(db.QuotaExceeded):
+        db.take(user, "jobs")
+
+
+def test_extension_endpoint():
+    s1 = json.loads(api.handle(ev("POST", "/api/quota/extension", sub="u-ext3"))["body"])
+    assert s1["extension"]["granted_today"] and s1["limits"]["jobs"] == db.LIMITS["jobs"] + db.EXTENSION_JOBS
+    r = api.handle(ev("POST", "/api/quota/extension", sub="u-ext3"))
+    assert r["statusCode"] == 429
+
+
+def test_single_band_without_band_is_accepted():
+    c = contests.get("cqww-cw-2026")
+    s = api._station({"call": "K2XYZ", "category": {"type": "sosb", "band": None}, "position": {"kind": "none"}},
+                     c, "u1")
+    assert s["category"] == {"type": "sosb", "band": None}

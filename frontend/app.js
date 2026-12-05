@@ -198,6 +198,12 @@ function addStation(prefill) {
   const node = $('#station-tpl').content.firstElementChild.cloneNode(true);
   $('#stations').append(node);
   $('.cat', node).addEventListener('change', () => updateStationFields(node));
+  // Rebuild the band list whenever it is opened, so it always matches the contest chosen above.
+  ['focus', 'mousedown', 'touchstart'].forEach((ev) => $('.band', node).addEventListener(ev, () => {
+    const b = $('.band', node);
+    const c = currentContest();
+    if (b.options.length !== 1 + (c ? c.bands.length : 0)) updateStationFields(node);
+  }, {passive: true}));
   $('.remove', node).addEventListener('click', () => { node.remove(); renumber(); });
   $('.cab', node).addEventListener('change', (e) => e.target.files[0] && uploadCabrillo(node, e.target.files[0]));
   $('.call', node).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s/g, ''); });
@@ -216,8 +222,9 @@ function updateStationFields(node) {
   const bands = c ? c.bands : [];
   const bandSel = $('.band', node);
   const keep = bandSel.value;
-  bandSel.replaceChildren(...bands.map((b) => el('option', {value: b, text: b})));
-  if (bands.includes(keep)) bandSel.value = keep;
+  bandSel.replaceChildren(el('option', {value: '', text: 'Detect from spots'}),
+    ...bands.map((b) => el('option', {value: b, text: b})));
+  bandSel.value = bands.includes(keep) ? keep : '';
   $('.band-wrap', node).hidden = $('.cat', node).value !== 'sosb';
   const loc = c ? c.location : 'state';
   const sel = $('.pos-select', node);
@@ -280,7 +287,7 @@ function readStations() {
     const loc = c ? c.location : 'state';
     const value = loc === 'grid' ? $('.pos-grid', n).value.trim() : $('.pos-select', n).value;
     return {call: $('.call', n).value.trim().toUpperCase(),
-      category: {type, band: type === 'sosb' ? $('.band', n).value : null},
+      category: {type, band: type === 'sosb' ? ($('.band', n).value || null) : null},
       position: value ? {kind: loc, value} : {kind: 'none'},
       cabrillo: n.dataset.cabrillo || null};
   }).filter((s) => s.call);
@@ -296,15 +303,21 @@ async function runJob() {
   if (!stations.length) { out.className = 'status bad'; out.textContent = 'Enter at least one call.'; return; }
   $('#run').disabled = true;
   out.className = 'status';
-  out.textContent = 'Starting…';
+  out.textContent = '';
+  const box = $('#run-progress'), bar = $('#run-bar'), stage = $('#run-stage'), clock = $('#run-elapsed');
+  const t0 = Date.now();
+  const tick = () => { const s = Math.round((Date.now() - t0) / 1000); clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} elapsed`; };
+  box.hidden = false; bar.removeAttribute('value'); stage.textContent = 'Queued…'; tick();
+  const timer = setInterval(tick, 1000);
   try {
     const j = await api('POST', '/api/jobs', {contest: c.id, stations, formats});
-    out.textContent = 'Running: usually under a minute.';
     await loadJobs();
-    for (let i = 0; i < 180; i++) {
-      await sleep(i < 10 ? 3000 : 6000);
+    for (let i = 0; i < 400; i++) {
+      await sleep(2000);
       const s = await api('GET', `/api/jobs/${j.id}`);
-      if (s.status === 'done') { out.className = 'status ok'; out.textContent = 'Done: download below.'; break; }
+      if (s.steps) { bar.max = s.steps; bar.value = s.step || 0; }
+      if (s.stage) stage.textContent = s.stage === 'Done' ? 'Done' : `${s.stage}…`;
+      if (s.status === 'done') { out.className = 'status ok'; out.textContent = `Done in ${clock.textContent.replace(' elapsed', '')}: download below.`; break; }
       if (s.status === 'error') { out.className = 'status bad'; out.textContent = `The analysis failed: ${s.error}`; break; }
     }
     await loadJobs();
@@ -312,6 +325,8 @@ async function runJob() {
     out.className = 'status bad';
     out.textContent = e.message;
   } finally {
+    clearInterval(timer);
+    box.hidden = true;
     $('#run').disabled = false;
     refreshUsage();
   }
@@ -327,7 +342,8 @@ async function loadJobs() {
   for (const j of r.jobs) {
     const row = el('div', {class: 'job'});
     row.append(el('div', {class: 'title', text: `${j.contest_name}: ${j.calls.join(', ')}`}));
-    const meta = `${fmtDate(j.created)} UTC · ${j.status}` + (j.expires ? ` · deleted ${j.expires}` : '') +
+    const status = j.status === 'running' && j.stage ? `running (${j.stage.toLowerCase()})` : j.status;
+    const meta = `${fmtDate(j.created)} UTC · ${status}` + (j.expires ? ` · deleted ${j.expires}` : '') +
       (j.summary && j.summary.not_heard && j.summary.not_heard.length ? ` · not spotted: ${j.summary.not_heard.join(', ')}` : '');
     row.append(el('span', {class: 'meta', text: meta}));
     if (j.status === 'error') row.append(el('span', {class: 'meta bad', text: j.error || ''}));
@@ -358,7 +374,32 @@ async function refreshUsage() {
     state.me = await api('GET', '/api/me');
     const u = state.me.used_today, l = state.me.limits;
     $('#usage').textContent = `Today (UTC): ${u.rbn}/${l.rbn} RBN uploads, ${u.jobs}/${l.jobs} comparisons, ${u.cab}/${l.cab} Cabrillo logs.`;
+    renderQuota();
   } catch (e) { /* shown elsewhere */ }
+}
+
+function renderQuota() {
+  const u = state.me.used_today.jobs, l = state.me.limits.jobs, x = state.me.extension;
+  $('#quota-line').textContent = `Today (UTC): ${u} of ${l} comparisons used, ${Math.max(0, l - u)} left.`;
+  const btn = $('#extend'), note = $('#extend-note');
+  btn.textContent = `Request ${x.extra} more for today`;
+  btn.hidden = !x.can_request;
+  if (x.granted_today) note.textContent = `Includes ${x.extra} extra today (day ${x.streak} of ${x.max_days} in a row).`;
+  else if (!x.can_request) note.textContent = `Extra comparisons are limited to ${x.max_days} days in a row; you can ask again tomorrow.`;
+  else note.textContent = '';
+}
+
+async function requestExtension() {
+  const btn = $('#extend');
+  btn.disabled = true;
+  try {
+    state.me = await api('POST', '/api/quota/extension');
+    await refreshUsage();
+  } catch (e) {
+    $('#extend-note').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ------------------------------------------------------------------ start */
@@ -378,6 +419,7 @@ async function start() {
   $('#rbn-files').addEventListener('change', (e) => { uploadRbn(Array.from(e.target.files)); e.target.value = ''; });
   $('#add-station').addEventListener('click', () => addStation());
   $('#run').addEventListener('click', runJob);
+  $('#extend').addEventListener('click', requestExtension);
   await loadContests();
   addStation();
   addStation();

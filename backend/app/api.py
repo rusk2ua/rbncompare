@@ -35,9 +35,15 @@ class HttpError(Exception):
         self.status, self.message = status, message
 
 
+def _json_default(o):
+    if isinstance(o, Decimal):   # numbers read back from DynamoDB
+        return int(o) if o == o.to_integral_value() else float(o)
+    return str(o)
+
+
 def resp(status, body):
     return {"statusCode": status, "headers": {"content-type": "application/json", "cache-control": "no-store"},
-            "body": json.dumps(body, default=str)}
+            "body": json.dumps(body, default=_json_default)}
 
 
 def claims(event):
@@ -60,9 +66,18 @@ def body(event):
 
 # ------------------------------------------------------------------ routes
 def me(user, ev):
-    return {"limits": db.LIMITS, "used_today": db.used_today(user["sub"]), "admin": user["admin"],
+    return {"limits": db.limits(user["sub"]), "used_today": db.used_today(user["sub"]), "admin": user["admin"],
+            "extension": db.extension_status(user["sub"]),
             "max_stations": MAX_STATIONS, "formats": FORMATS, "retention_days": RETENTION_DAYS,
             "places": {"state": places.options("state"), "section": places.options("section")}}
+
+
+def request_extension(user, ev):
+    try:
+        db.grant_extension(user["sub"])
+    except db.ExtensionRefused as e:
+        raise HttpError(429, str(e))
+    return me(user, ev)
 
 
 def list_contests(user, ev):
@@ -155,7 +170,7 @@ def _station(s, contest, user):
         raise HttpError(400, f"{call}: choose a category")
     band = cat.get("band")
     if cat["type"] == "sosb" and band not in contest["bands"]:
-        raise HttpError(400, f"{call}: choose the band for the single-band entry")
+        band = None   # not given (or not a band of this contest): detected from the spots or the log
     pos = s.get("position") or {}
     kind = pos.get("kind", "none")
     if kind not in ("grid", "state", "section", "none"):
@@ -197,7 +212,8 @@ def new_job(user, ev):
     try:
         db.take(user["sub"], "jobs")
     except db.QuotaExceeded:
-        raise HttpError(429, f"daily limit reached ({db.LIMITS['jobs']} analyses per day)")
+        raise HttpError(429, f"daily limit reached ({db.limit(user['sub'], 'jobs')} analyses today); "
+                             "you can request more under Your comparisons")
     jid = uuid.uuid4().hex
     now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
     job = {"pk": f"USER#{user['sub']}", "sk": f"JOB#{now.isoformat()}Z#{jid}", "id": jid, "status": "queued",
@@ -216,8 +232,8 @@ def new_job(user, ev):
 
 
 def _job_public(it, urls=False):
-    out = {k: it.get(k) for k in ("id", "status", "contest", "contest_name", "formats", "created", "finished",
-                                  "error", "summary")}
+    out = {k: it.get(k) for k in ("id", "status", "contest", "contest_name", "formats", "created", "started",
+                                  "finished", "error", "summary", "stage", "step", "steps")}
     out["calls"] = [s["call"] for s in it.get("stations", [])]
     out["expires"] = dt.datetime.fromtimestamp(int(it["expires"]), dt.UTC).strftime("%Y-%m-%d") if it.get("expires") else None
     if urls and it.get("status") == "done":
@@ -256,6 +272,7 @@ def delete_job(user, ev):
 ROUTES = {
     ("GET", "/api/me"): me,
     ("GET", "/api/contests"): list_contests,
+    ("POST", "/api/quota/extension"): request_extension,
     ("GET", "/api/data"): list_data,
     ("POST", "/api/uploads/rbn"): new_rbn_upload,
     ("GET", "/api/uploads/{id}"): upload_status,

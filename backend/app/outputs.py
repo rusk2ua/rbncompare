@@ -242,13 +242,22 @@ def _pdf_table(T, name, title, flt, h3, small, W, rc, Paragraph, Table, TableSty
 
 
 # ------------------------------------------------------------------ all
-def build(result, formats, outdir, basename):
+STAGE = {"pdf": "Building the PDF", "html": "Building the web page", "xlsx": "Building the Excel workbook",
+         "csv": "Writing the CSV tables", "png": "Drawing the infographic"}
+
+
+def build(result, formats, outdir, basename, progress=None):
     T, meta = result["tables"], result["meta"]
+    progress = progress or (lambda label: None)
     outdir = pathlib.Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-    figs = charts.all_charts(T, meta) if {"pdf", "html"} & set(formats) else {}
+    figs = {}
+    if {"pdf", "html"} & set(formats):
+        progress("Drawing the charts")
+        figs = charts.all_charts(T, meta)
     out = {}
     for f in formats:
+        progress(STAGE[f])
         p = outdir / f"{basename}.{ {'csv': 'csv.zip'}.get(f, f) }"
         if f == "csv":
             build_csv(T, meta, p)

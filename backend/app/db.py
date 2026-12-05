@@ -13,6 +13,10 @@ import time
 TABLE = os.environ.get("TABLE_NAME", "")
 LIMITS = {"rbn": int(os.environ.get("LIMIT_RBN", "4")), "jobs": int(os.environ.get("LIMIT_JOBS", "10")),
           "cab": int(os.environ.get("LIMIT_CAB", "20"))}
+# Users may ask for more analyses: granted automatically, EXTENSION_JOBS more for that UTC day, at most
+# EXTENSION_MAX_DAYS days in a row (after a day without one, the run starts again).
+EXTENSION_JOBS = int(os.environ.get("EXTENSION_JOBS", "3"))
+EXTENSION_MAX_DAYS = int(os.environ.get("EXTENSION_MAX_DAYS", "5"))
 _tbl = None
 _mem = {}
 
@@ -91,9 +95,50 @@ def delete(pk, sk):
     table().delete_item(Key={"pk": pk, "sk": sk})
 
 
+def _day(offset):
+    return (dt.datetime.now(dt.UTC) - dt.timedelta(days=offset)).strftime("%Y-%m-%d")
+
+
+class ExtensionRefused(Exception):
+    pass
+
+
+def extension_status(user):
+    """{granted_today, streak (consecutive days with an extension, ending today or yesterday), can_request}."""
+    granted_today = get(f"EXT#{user}", _day(0)) is not None
+    streak = 0
+    for i in range(0 if granted_today else 1, EXTENSION_MAX_DAYS + 2):
+        if get(f"EXT#{user}", _day(i)) is None:
+            break
+        streak += 1
+    return {"granted_today": granted_today, "streak": streak, "extra": EXTENSION_JOBS,
+            "max_days": EXTENSION_MAX_DAYS, "can_request": not granted_today and streak < EXTENSION_MAX_DAYS}
+
+
+def grant_extension(user):
+    st = extension_status(user)
+    if st["granted_today"]:
+        raise ExtensionRefused(f"you already have {EXTENSION_JOBS} extra analyses today")
+    if not st["can_request"]:
+        raise ExtensionRefused(f"extensions are limited to {EXTENSION_MAX_DAYS} days in a row; ask again tomorrow")
+    put({"pk": f"EXT#{user}", "sk": _day(0), "expires": int(time.time()) + 14 * 86400})
+    count_usage("extensions")
+    return extension_status(user)
+
+
+def limit(user, kind):
+    """Today's limit for this user (the jobs limit includes an extension granted today)."""
+    extra = EXTENSION_JOBS if kind == "jobs" and get(f"EXT#{user}", _day(0)) is not None else 0
+    return LIMITS[kind] + extra
+
+
+def limits(user):
+    return {k: limit(user, k) for k in LIMITS}
+
+
 def take(user, kind):
     """Count one use of today's quota; raises QuotaExceeded when the daily limit is reached."""
-    pk, lim = f"QUOTA#{user}#{today()}", LIMITS[kind]
+    pk, lim = f"QUOTA#{user}#{today()}", limit(user, kind)
     expires = int(time.time()) + 3 * 86400
     if local():
         it = _mem.setdefault((pk, kind), {"pk": pk, "sk": kind, "n": 0})

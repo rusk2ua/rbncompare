@@ -310,6 +310,7 @@ Resources:
       Events:
         Me: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/me, Method: GET}}
         Contests: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/contests, Method: GET}}
+        Extension: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/quota/extension, Method: POST}}
         Data: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/data, Method: GET}}
         NewRbn: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/uploads/rbn, Method: POST}}
         UploadStatus: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/uploads/{id}', Method: GET}}

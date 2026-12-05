@@ -58,8 +58,18 @@ def analyze(event):
     if not job:
         return
     started = time.time()
-    db.update(pk, sk, status="running")
+    fmts = job["formats"]
+    steps = 2 + (1 if {"pdf", "html"} & set(fmts) else 0) + len(fmts)
+    done = [0]
+
+    def progress(label):
+        done[0] += 1
+        db.update(pk, sk, stage=label, step=done[0], steps=steps)
+
+    db.update(pk, sk, status="running", started=dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z",
+              stage="Starting", step=0, steps=steps)
     try:
+        progress("Reading the RBN spots")
         c = contests.get(job["contest"])
         stations = []
         for s in job["stations"]:
@@ -71,12 +81,14 @@ def analyze(event):
                              "lon": _f(s.get("lon")), "position": s.get("position_label", ""), "log": log})
         calls = [s["call"] for s in stations]
         gm, gsrc = rbndata.geomag(c)
-        result = analysis.run(c, stations, rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c),
-                              rbndata.skimmers(c), gm, rbndata.variants(c, calls))
+        data = (rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c), rbndata.skimmers(c), gm,
+                rbndata.variants(c, calls))
+        progress("Comparing the stations")
+        result = analysis.run(c, stations, *data)
         result["meta"]["geomag_source"] = gsrc
         base = f"{c['id']}_{'-'.join(x.replace('/', '-') for x in calls)}"
         with tempfile.TemporaryDirectory() as tmp:
-            files = outputs.build(result, job["formats"], tmp, base)
+            files = outputs.build(result, fmts, tmp, base, progress)
             keys = {}
             for f, p in files.items():
                 k = f"jobs/{user}/{job['id']}/{p.name}"
@@ -87,7 +99,7 @@ def analyze(event):
         m = result["meta"]
         summary = {"heard": m["heard"], "not_heard": m["not_heard"], "spots_kept": m["spots_kept"],
                    "seconds": round(time.time() - started, 1)}
-        db.update(pk, sk, status="done", outputs=keys, summary=summary, finished=dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z")
+        db.update(pk, sk, status="done", stage="Done", step=steps, outputs=keys, summary=summary, finished=dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z")
     except Exception as e:
         traceback.print_exc()
         db.update(pk, sk, status="error", error=f"{type(e).__name__}: {str(e)[:300]}",
