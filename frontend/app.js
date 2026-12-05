@@ -115,7 +115,7 @@ function renderContests(selectId) {
   const keep = selectId || sel.value;
   sel.replaceChildren();
   const ready = state.contests.filter((c) => c.ready).reverse();
-  const partial = state.contests.filter((c) => c.analysed && !c.ready && c.missing_days.length < c.days.length).reverse();
+  const partial = state.contests.filter((c) => c.analyzed && !c.ready && c.missing_days.length < c.days.length).reverse();
   if (!ready.length) sel.append(el('option', {value: '', text: 'No contest has RBN data yet: upload some below'}));
   const g1 = el('optgroup', {label: 'Ready'});
   ready.forEach((c) => g1.append(el('option', {value: c.id, text: `${c.name} (${c.start.slice(0, 10)})`})));
@@ -134,7 +134,7 @@ function contestChanged() {
   const info = $('#contest-info');
   if (!c) { info.textContent = ''; } else {
     const where = {grid: 'grid square', section: 'ARRL/RAC section', state: 'state or province'}[c.location];
-    info.textContent = `${c.mode === 'MIXED' ? 'Mixed mode (CW and RTTY spots analysed)' : c.mode} · ` +
+    info.textContent = `${c.mode === 'MIXED' ? 'Mixed mode (CW and RTTY spots analyzed)' : c.mode} · ` +
       `${fmtDate(c.start)} to ${fmtDate(c.end)} UTC · bands ${c.bands.join(', ')} · exchange: ${c.exchange || 'n/a'} · ` +
       `station location by ${where}` + (c.missing_days.length ? ` · RBN data still needed for ${c.missing_days.join(', ')}` : '');
   }
@@ -169,20 +169,20 @@ async function uploadRbn(files) {
         continue;
       }
       const matched = (s.contests || []);
-      const analysed = matched.filter((c) => c.analysed);
+      const analyzed = matched.filter((c) => c.analyzed);
       let msg = `${f.name}: ${s.message}`;
       if (!matched.length) {
         msg += ` No contest in the calendar covers ${s.day}; ask the site admin to add it.`;
         li.className = 'warn';
-      } else if (!analysed.length) {
+      } else if (!analyzed.length) {
         msg += ` ${s.day} is ${matched.map((c) => c.name).join(' / ')}, an SSB contest; the RBN does not spot SSB, so it can't be compared.`;
         li.className = 'warn';
       } else {
-        msg += ' Contest: ' + analysed.map((c) => c.name + (c.ready ? ' (ready)' : ` (still needs ${c.missing_days.join(', ')})`)).join('; ');
+        msg += ' Contest: ' + analyzed.map((c) => c.name + (c.ready ? ' (ready)' : ` (still needs ${c.missing_days.join(', ')})`)).join('; ');
         li.className = 'ok';
       }
       li.textContent = msg;
-      const pick = analysed.find((c) => c.ready) || analysed[0];
+      const pick = analyzed.find((c) => c.ready) || analyzed[0];
       await loadContests(pick && pick.ready ? pick.id : undefined);
     } catch (e) {
       li.className = 'bad';

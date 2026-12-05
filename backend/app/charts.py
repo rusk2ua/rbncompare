@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-# Station colours in entry order (validated: CVD and normal-vision separation pass for adjacent slots; every chart
+# Station colors in entry order (validated: CVD and normal-vision separation pass for adjacent slots; every chart
 # also labels stations directly or with a legend, and uses a different marker per station).
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
 MARKERS = ["o", "s", "D", "^", "v"]

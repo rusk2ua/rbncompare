@@ -253,7 +253,7 @@ def stations_section(ctx):
         pos = r.position or "not given"
         used = ("not used (no position)" if pd.isna(r.lat) else
                 f"{r.lat:.1f}°, {r.lon:.1f}°" + (" (approximate)" if "approximate" in str(pos) else ""))
-        rows.append([f"<b>{e(r.call)}</b>", e(pos.replace(", approximate centre", "")), e(r.category), e(used)])
+        rows.append([f"<b>{e(r.call)}</b>", e(pos.replace(", approximate center", "")), e(r.category), e(used)])
     out = [("h2", "1. The stations"),
            ("table", ["Call", "Location", "Category", "Position used for distances"], rows, [1, 2, 2, 2])]
     det = [c for c in ctx.calls if "detected" in str(ctx.catlabel.get(c, ""))]
@@ -278,7 +278,7 @@ def method_section(ctx):
            ("p", "SNR depends far more on the skimmer, its antenna, its noise and its distance than on the "
                  "transmitting station. Three tools remove that:"),
            ("bullets", [
-               f"<b>Matched model.</b> For each band, every spot's SNR is modelled as a station effect plus a skimmer "
+               f"<b>Matched model.</b> For each band, every spot's SNR is modeled as a station effect plus a skimmer "
                f"effect plus a 2-hour time-block effect, fitted by least squares over skimmers that heard at least two "
                f"of the stations. The station effects, relative to the band's reference ({e(ctx.ref)} where it was on "
                f"the band), are the comparison. The same model is fitted separately for European, eastern and western "
@@ -353,8 +353,8 @@ def conditions_section(ctx, figs):
     if "conditions" in figs:
         out.append(("fig", "conditions", "Top: planetary Kp. Bottom: how many different North American stations "
                                          "calling CQ were heard by European skimmers each hour, by band, across the "
-                                         "whole contest (not just these stations). Band colours are not the "
-                                         "station colours."))
+                                         "whole contest (not just these stations). Band colors are not the "
+                                         "station colors."))
     for s in conditions_sentences(ctx):
         out.append(("p", e(s)))
     if len(out) == 1:

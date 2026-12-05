@@ -1,6 +1,6 @@
 """RBN comparison of up to five stations in one contest.
 
-Generalised from the CQWW CW 2026 study (github.com/rusk2ua/cqww-cw-2026-analysis, scripts/03_analysis.py),
+Generalized from the CQWW CW 2026 study (github.com/rusk2ua/cqww-cw-2026-analysis, scripts/03_analysis.py),
 itself following the NYQP 2026 mobile study. Stations are compared where the same skimmer heard them on the same
 band at nearly the same time, so the skimmer's antenna, noise and distance cancel out:
   - paired SNR: same skimmer and band, spots within 10 minutes;

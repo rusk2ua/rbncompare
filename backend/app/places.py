@@ -1,6 +1,6 @@
 """Station positions: Maidenhead grids, US states / Canadian provinces, and ARRL/RAC sections.
 
-Positions for states, provinces and sections are approximate centres (for large provinces, the populated south),
+Positions for states, provinces and sections are approximate centers (for large provinces, the populated south),
 good to a few hundred km. They only place a station in the distance bins (<1000 km, 1000-3000 km, ...); the
 skimmer-matched comparisons never use them.
 
@@ -64,7 +64,7 @@ GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.I)
 
 
 def grid_to_latlon(g):
-    """Centre of a 4- or 6-character Maidenhead locator, or None."""
+    """Center of a 4- or 6-character Maidenhead locator, or None."""
     g = (g or "").strip()
     if not GRID_RE.match(g):
         return None
@@ -91,12 +91,12 @@ def resolve(kind, value):
     table = SECTIONS if kind == "section" else STATES
     if v in table:
         name, lat, lon = table[v]
-        return lat, lon, f"{name} ({v}), approximate centre"
+        return lat, lon, f"{name} ({v}), approximate center"
     # A section code typed in a state contest (or the reverse) still places the station.
     other = STATES if table is SECTIONS else SECTIONS
     if v in other:
         name, lat, lon = other[v]
-        return lat, lon, f"{name} ({v}), approximate centre"
+        return lat, lon, f"{name} ({v}), approximate center"
     return None, None, f"'{v}' is not a known {kind}"
 
 

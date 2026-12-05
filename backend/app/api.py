@@ -198,7 +198,7 @@ def new_job(user, ev):
     except KeyError:
         raise HttpError(400, "unknown contest")
     pub = contests.public(c)
-    if not pub["analysed"]:
+    if not pub["analyzed"]:
         raise HttpError(400, f"{c['name']} is an SSB contest; the RBN only spots CW and RTTY")
     if pub["missing_days"]:
         raise HttpError(400, "RBN data missing for " + ", ".join(pub["missing_days"]) + "; upload those days first")

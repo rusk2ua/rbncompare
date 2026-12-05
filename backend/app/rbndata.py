@@ -32,7 +32,7 @@ def modes_for(contest):
 
 
 def spots(contest, calls):
-    """Spots of the given calls (exact match) inside the contest window, all bands, analysed modes."""
+    """Spots of the given calls (exact match) inside the contest window, all bands, analyzed modes."""
     days = contests.days(contest)
     tabs = []
     flt = pc.field("call").isin(calls)

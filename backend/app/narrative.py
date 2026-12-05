@@ -65,5 +65,5 @@ def caveats(T, meta):
     out.append("Positions (state, section or grid) only place stations in the distance bins; the same-skimmer "
                "comparisons do not use them.")
     if meta["mode"] == "MIXED":
-        out.append("This is a mixed-mode contest; only the CW and RTTY spots are analysed (the RBN does not spot SSB).")
+        out.append("This is a mixed-mode contest; only the CW and RTTY spots are analyzed (the RBN does not spot SSB).")
     return out

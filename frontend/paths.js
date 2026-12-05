@@ -20,7 +20,7 @@
     return out;
   }
 
-  function colour(name, fallback) {
+  function color(name, fallback) {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return v || fallback;
   }
@@ -55,8 +55,8 @@
         const pts = greatCircle(la, lo, kla, klo, 40).map(([a, b]) => project(a, b));
         return { pts, w: Math.log1p(n) / Math.log1p(max), from: project(la, lo), to: project(kla, klo) };
       });
-      const accent = colour('--accent', '#2a78d6');
-      const fg = colour('--muted', '#5c5b56');
+      const accent = color('--accent', '#2a78d6');
+      const fg = color('--muted', '#5c5b56');
       base = document.createElement('canvas');
       base.width = canvas.width; base.height = canvas.height;
       const b = base.getContext('2d');
@@ -115,7 +115,7 @@
       ctx.drawImage(base, 0, 0);
       if (!anim) return;
       ctx.scale(dpr, dpr);
-      const accent = colour('--accent', '#2a78d6');
+      const accent = color('--accent', '#2a78d6');
       // keep ~30 signals in flight, weighted to the busier paths
       while (pulses.length < Math.min(30, routes.length)) {
         let r = routes[Math.floor(Math.random() * routes.length)];

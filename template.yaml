@@ -111,7 +111,7 @@ Resources:
         RestrictPublicBuckets: true
       OwnershipControls:
         Rules: [{ObjectOwnership: BucketOwnerEnforced}]
-      # Browsers upload straight to S3 with presigned POST forms (the signature is the authorisation).
+      # Browsers upload straight to S3 with presigned POST forms (the signature is the authorization).
       CorsConfiguration:
         CorsRules:
           - AllowedMethods: [POST]

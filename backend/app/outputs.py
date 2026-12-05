@@ -214,14 +214,14 @@ def build_pdf(T, meta, figs, path):
     from reportlab.platypus import (CondPageBreak, Image, KeepTogether, ListFlowable, ListItem, Paragraph,
                                     SimpleDocTemplate, Spacer, Table, TableStyle)
     _fonts()
-    navy, grey = rc.HexColor("#1f3a5f"), rc.HexColor("#5c5b56")
+    navy, gray = rc.HexColor("#1f3a5f"), rc.HexColor("#5c5b56")
     body = ParagraphStyle("b", fontName="Body", fontSize=9.2, leading=13.4, spaceAfter=6, textColor=rc.HexColor("#1b1b19"))
     st = {
-        "kicker": ParagraphStyle("k", parent=body, fontSize=8.8, textColor=grey, spaceAfter=2),
+        "kicker": ParagraphStyle("k", parent=body, fontSize=8.8, textColor=gray, spaceAfter=2),
         "title": ParagraphStyle("t", parent=body, fontName="Body-Bold", fontSize=22, leading=27, textColor=navy,
                                 spaceAfter=6),
-        "subtitle": ParagraphStyle("st", parent=body, fontSize=12, leading=16, textColor=grey, spaceAfter=6),
-        "meta": ParagraphStyle("m", parent=body, fontSize=7.8, leading=10.5, textColor=grey, spaceAfter=10),
+        "subtitle": ParagraphStyle("st", parent=body, fontSize=12, leading=16, textColor=gray, spaceAfter=6),
+        "meta": ParagraphStyle("m", parent=body, fontSize=7.8, leading=10.5, textColor=gray, spaceAfter=10),
         "h2": ParagraphStyle("h2", parent=body, fontName="Body-Bold", fontSize=14, leading=18, textColor=navy,
                              spaceBefore=12, spaceAfter=6),
         "h3": ParagraphStyle("h3", parent=body, fontName="Body-Bold", fontSize=11, leading=14, textColor=navy,
@@ -229,7 +229,7 @@ def build_pdf(T, meta, figs, path):
         "h4": ParagraphStyle("h4", parent=body, fontName="Body-Bold", fontSize=9.6, leading=12, textColor=navy,
                              spaceBefore=6, spaceAfter=2),
         "p": body,
-        "note": ParagraphStyle("n", parent=body, fontName="Body-Italic", fontSize=7.8, leading=10.5, textColor=grey),
+        "note": ParagraphStyle("n", parent=body, fontName="Body-Italic", fontSize=7.8, leading=10.5, textColor=gray),
     }
     cap = ParagraphStyle("cap", parent=st["note"], spaceBefore=3, spaceAfter=10)
     cell = ParagraphStyle("c", parent=body, fontSize=7.4, leading=9.2, spaceAfter=0)
@@ -240,7 +240,7 @@ def build_pdf(T, meta, figs, path):
     def foot(c, d):
         c.saveState()
         c.setFont("Body", 7.3)
-        c.setFillColor(grey)
+        c.setFillColor(gray)
         c.drawCentredString(letter[0] / 2, 0.5 * inch, f"{foot_text} · {SITE} · page {d.page}")
         c.restoreState()
 

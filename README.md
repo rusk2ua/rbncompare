@@ -18,7 +18,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   The original zip and the tables are kept indefinitely with S3 Intelligent-Tiering, in folders by UTC date. A day that is already stored is skipped. Every signed-in user can use stored RBN data.
 - **Contest detection.** The file's date is matched against `calendar/contests.json`:
   - If a CW, RTTY or mixed contest covers that date, it is offered once all of its days are on file.
-  - SSB contests are recognised and refused, because the RBN does not spot SSB.
+  - SSB contests are recognized and refused, because the RBN does not spot SSB.
   - Contests already on file are chosen from a drop-down.
 - **Stations.** Up to five calls; the first is the reference. Each call has:
   - a category (single op all band, single op single band, multi-single, multi-two, multi-multi, checklog); for single-band entries the band can be left to detection (the band with the most confirmed spots, or the most QSOs in the log);
@@ -133,7 +133,7 @@ Each contest entry has these fields:
   - the monthly cost email.
 
   Run `./verify-deployment.sh` after deploying.
-- **Approximate positions.** State, province and section positions are approximate centres. They only place stations in the distance bins.
+- **Approximate positions.** State, province and section positions are approximate centers. They only place stations in the distance bins.
 
 ## Sources
 

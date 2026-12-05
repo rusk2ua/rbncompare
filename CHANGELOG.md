@@ -3,7 +3,7 @@
 ## 2026.12.05 (report)
 
 - The PDF and HTML reports are now a written report in the layout of the CQWW CW 2026 RBN study: a short version with the headline results, the stations, how the RBN sees a contest station and how spots were screened, radio conditions, when and where each station called CQ (with a paragraph per station), signal strength by band and receive region with direct-pair tables, reach, what each station can take away, caveats, and appendices. Every sentence is generated from the tables.
-- New charts: CQ hours by band, the headline band's hour-by-hour margin, the European opening on that band, and reach by distance per band. The conditions chart now shows Kp as bars above coloured band lines.
+- New charts: CQ hours by band, the headline band's hour-by-hour margin, the European opening on that band, and reach by distance per band. The conditions chart now shows Kp as bars above colored band lines.
 - Figures are numbered; the PDF uses DejaVu Sans so −, ±, ≤ and ° print correctly.
 
 ## 2026.12.05 (stats)
@@ -23,7 +23,7 @@
 
 First version.
 
-- RBN daily zips upload straight to S3, are converted to Parquet (CW and RTTY spots) and kept with Intelligent-Tiering, in folders by UTC date. The contest is detected from the file's date using the editable calendar; SSB contests are recognised and refused.
+- RBN daily zips upload straight to S3, are converted to Parquet (CW and RTTY spots) and kept with Intelligent-Tiering, in folders by UTC date. The contest is detected from the file's date using the editable calendar; SSB contests are recognized and refused.
 - Up to five stations per comparison, each with a category and a position (grid square for grid-exchange contests, otherwise state/province or ARRL/RAC section). Optional Cabrillo logs fill these in and replace second-skimmer screening with log screening.
 - Outputs: PDF, HTML, Excel, CSV (zip) and an infographic PNG.
 - Cognito sign-in, invite only; daily limits of 4 RBN uploads, 10 comparisons and 20 Cabrillo logs per user.

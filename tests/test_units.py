@@ -14,7 +14,7 @@ import places
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def test_grid_centres():
+def test_grid_centers():
     assert places.grid_to_latlon("DM42MM") == (32.5208, -110.9583)
     assert places.grid_to_latlon("FN42") == (42.5, -71.0)
     assert places.grid_to_latlon("ZZ99") is None

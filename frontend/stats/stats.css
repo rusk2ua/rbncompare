@@ -1,4 +1,4 @@
-/* rbncompare stats dashboard (same design as the 10 GHz analyzer's). Chart colours follow the validated reference palette
+/* rbncompare stats dashboard (same design as the 10 GHz analyzer's). Chart colors follow the validated reference palette
    (categorical slot 1, stepped separately for light and dark). */
 .viz-root {
   color-scheme: light;
