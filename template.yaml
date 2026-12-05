@@ -396,6 +396,7 @@ Resources:
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/parquet/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/calendar/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/users/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/jobs/*'          # reads the outputs back to zip them together
             - Effect: Allow
               Action: s3:PutObject
               Resource:

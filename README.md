@@ -31,7 +31,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - CSV tables (zip);
   - one-page infographic PNG.
 
-  Job outputs are private and are deleted after 30 days.
+  When more than one output is chosen, "Everything (zip)" downloads them all in one file. Job outputs are private and are deleted after 30 days.
 - **Limits and cost.**
   - Daily limits per user: 4 RBN uploads, 10 comparisons and 20 Cabrillo logs. A user can ask for 3 more comparisons for the day; this is granted automatically, at most 5 days in a row.
   - A $20/month budget alert on the `app=rbncompare` cost tag.

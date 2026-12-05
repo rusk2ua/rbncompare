@@ -336,7 +336,7 @@ async function runJob() {
   }
 }
 
-const LABELS = {pdf: 'PDF', html: 'Web page', xlsx: 'Excel', csv: 'CSV (zip)', png: 'Infographic'};
+const LABELS = {all: 'Everything (zip)', pdf: 'PDF', html: 'Web page', xlsx: 'Excel', csv: 'CSV (zip)', png: 'Infographic'};
 
 async function loadJobs() {
   const r = await api('GET', '/api/jobs');
@@ -356,7 +356,10 @@ async function loadJobs() {
       const b = el('button', {type: 'button', class: 'link', text: 'Get downloads'});
       b.addEventListener('click', async () => {
         const full = await api('GET', `/api/jobs/${j.id}`);
-        dl.replaceChildren(...Object.entries(full.downloads || {}).map(([f, u]) => el('a', {href: u, text: LABELS[f] || f})));
+        // The all-in-one zip first, then the separate files in the usual order.
+        const d = full.downloads || {};
+        const order = Object.keys(LABELS).filter((f) => d[f]).concat(Object.keys(d).filter((f) => !(f in LABELS)));
+        dl.replaceChildren(...order.map((f) => el('a', {href: d[f], text: LABELS[f] || f})));
       });
       dl.append(b);
       row.append(dl);

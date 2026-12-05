@@ -100,6 +100,12 @@ def analyze(event):
                                       "png": "image/png", "csv": "application/zip"}.get(
                     f, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 keys[f] = k
+        if len(keys) > 1:
+            try:
+                import bundle
+                keys[bundle.NAME] = bundle.make(keys, f"{c['name']}: {', '.join(calls)}")
+            except Exception as e:   # the separate files are still there
+                print("bundle failed:", repr(e))
         m = result["meta"]
         summary = {"heard": m["heard"], "not_heard": m["not_heard"], "spots_kept": m["spots_kept"],
                    "seconds": round(time.time() - started, 1)}

@@ -1,5 +1,9 @@
 # Changelog
 
+## Next deploy
+
+- "Everything (zip)" download: one zip with all of a comparison's outputs and a README. Built when a job finishes; comparisons made earlier get theirs the first time their downloads are opened. Deleted with the other outputs.
+
 ## 2026.12.05 (locations)
 
 - Locations: a grid square field is offered for every contest, with the section or state list as the fallback. The most precise location is used, whether entered or read from an uploaded log: grid square, then ARRL/RAC section, then state or province. A log's location replaces a less precise one entered on the form, and the upload line and the report say so.

@@ -53,15 +53,28 @@ def test_full_job_with_cabrillo():
     assert s == 200, j
     s, job = call(ev("GET", "/api/jobs/{id}", params={"id": j["id"]}))
     assert job["status"] == "done", job
-    assert set(job["downloads"]) == {"pdf", "html", "xlsx", "csv", "png"}
+    assert set(job["downloads"]) == {"all", "pdf", "html", "xlsx", "csv", "png"}
+    import zipfile
+    z = zipfile.ZipFile(job["downloads"]["all"].removeprefix("file://"))
+    names = set(z.namelist())
+    assert names == {"README.txt"} | {u.rsplit("/", 1)[-1] for f, u in job["downloads"].items() if f != "all"}
+    assert z.read(next(n for n in names if n.endswith(".pdf")))[:4] == b"%PDF"
+    # A job finished before the zip existed gets one on first request.
+    import db
+    it = api._find_job({"sub": "e2e-user"}, j["id"])
+    storage.delete(it["outputs"]["all"])
+    db.update(it["pk"], it["sk"], outputs={k: v for k, v in it["outputs"].items() if k != "all"})
+    s, again = call(ev("GET", "/api/jobs/{id}", params={"id": j["id"]}))
+    assert "all" in again["downloads"] and storage.exists(api._find_job({"sub": "e2e-user"}, j["id"])["outputs"]["all"])
     assert job["summary"]["not_heard"] == ["K2XYZ"]
     assert job["step"] == job["steps"] == 8 and job["stage"] == "Done"   # 2 + charts + 5 outputs
     for url in job["downloads"].values():
         assert pathlib.Path(url.removeprefix("file://")).stat().st_size > 10_000
     s, lst = call(ev("GET", "/api/jobs"))
     assert any(x["id"] == j["id"] for x in lst["jobs"])
+    zkey = api._find_job({"sub": "e2e-user"}, j["id"])["outputs"]["all"]
     s, d = call(ev("DELETE", "/api/jobs/{id}", params={"id": j["id"]}))
-    assert s == 200
+    assert s == 200 and not storage.exists(zkey)
     assert not storage.exists(f"users/e2e-user/cabrillo/{up['id']}.log")
 
 

@@ -268,7 +268,19 @@ def list_jobs(user, ev):
 
 
 def get_job(user, ev):
-    return _job_public(_find_job(user, ev["pathParameters"]["id"]), urls=True)
+    it = _find_job(user, ev["pathParameters"]["id"])
+    outs = it.get("outputs") or {}
+    if it.get("status") == "done" and len(outs) > 1 and "all" not in outs:
+        # Jobs finished before the all-in-one zip existed: build it once, on first request.
+        import bundle
+        try:
+            outs = dict(outs, all=bundle.make(outs, f"{it.get('contest_name', '')}: "
+                                                    f"{', '.join(s['call'] for s in it.get('stations', []))}"))
+            db.update(it["pk"], it["sk"], outputs=outs)
+            it = dict(it, outputs=outs)
+        except Exception as e:
+            print("bundle failed:", repr(e))
+    return _job_public(it, urls=True)
 
 
 def delete_job(user, ev):
