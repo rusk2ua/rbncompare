@@ -21,7 +21,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - SSB contests are recognised and refused, because the RBN does not spot SSB.
   - Contests already on file are chosen from a drop-down.
 - **Stations.** Up to five calls; the first is the reference. Each call has:
-  - a category (single op all band, single op single band, multi-single, multi-two, multi-multi, checklog);
+  - a category (single op all band, single op single band, multi-single, multi-two, multi-multi, checklog); for single-band entries the band can be left to detection (the band with the most confirmed spots, or the most QSOs in the log);
   - a position: a grid square for contests whose exchange is a grid (Stew Perry), otherwise a state/province or ARRL/RAC section, as the calendar says for that contest.
 - **Cabrillo logs (optional).** A log fills in the call, category and position. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. Logs are private and are deleted along with the job's outputs.
 - **Outputs:**
@@ -33,7 +33,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
 
   Job outputs are private and are deleted after 30 days.
 - **Limits and cost.**
-  - Daily limits per user: 4 RBN uploads, 10 comparisons and 20 Cabrillo logs.
+  - Daily limits per user: 4 RBN uploads, 10 comparisons and 20 Cabrillo logs. A user can ask for 3 more comparisons for the day; this is granted automatically, at most 5 days in a row.
   - A $20/month budget alert on the `app=rbncompare` cost tag.
   - Error alarms, and a cost and usage email on the 1st of each month.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.05 (later)
+
+- Header: "rbncompare by K2UA", linking to the GitHub project.
+- Single-band entries: the band is detected from the confirmed spots or the log when not chosen; the band list always offers "Detect from spots" and rebuilds when opened.
+- Progress bar, current stage and elapsed time while an analysis runs.
+- Today's comparison quota shown under "Your comparisons", with a button for 3 more (granted automatically, up to 5 days in a row).
+
 ## 2026.12.05
 
 First version.
