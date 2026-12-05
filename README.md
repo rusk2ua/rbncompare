@@ -1,0 +1,142 @@
+# rbncompare
+
+A web app that compares up to five stations in a CW or RTTY contest using Reverse Beacon Network (RBN) data. It runs on AWS (S3, CloudFront, Lambda, Cognito) at https://rbncompare.microwavedx.com.
+
+**Version:** 2026.12.05
+
+Sign in (invite only), pick a contest, enter calls, and download a report. The method is the one used in the [CQWW CW 2026 RBN analysis](https://github.com/rusk2ua/cqww-cw-2026-analysis): stations are compared where the same skimmer heard them on the same band at nearly the same time, so the skimmer's antenna, noise and distance cancel out.
+
+## What it does
+
+- **RBN data.** Users upload the RBN daily zips (one `YYYYMMDD.zip` per UTC day, from https://www.reversebeacon.net/raw_data/). Each zip goes straight from the browser to S3, and a Lambda function turns it into Parquet tables:
+  - CW and RTTY spots, sorted by spotted call;
+  - each skimmer's SNR histogram, for decode floors;
+  - hourly band conditions;
+  - the RBN node list;
+  - Kp from GFZ Potsdam.
+
+  The original zip and the tables are kept indefinitely with S3 Intelligent-Tiering, in folders by UTC date. A day that is already stored is skipped. Every signed-in user can use stored RBN data.
+- **Contest detection.** The file's date is matched against `calendar/contests.json`:
+  - If a CW, RTTY or mixed contest covers that date, it is offered once all of its days are on file.
+  - SSB contests are recognised and refused, because the RBN does not spot SSB.
+  - Contests already on file are chosen from a drop-down.
+- **Stations.** Up to five calls; the first is the reference. Each call has:
+  - a category (single op all band, single op single band, multi-single, multi-two, multi-multi, checklog);
+  - a position: a grid square for contests whose exchange is a grid (Stew Perry), otherwise a state/province or ARRL/RAC section, as the calendar says for that contest.
+- **Cabrillo logs (optional).** A log fills in the call, category and position. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. Logs are private and are deleted along with the job's outputs.
+- **Outputs:**
+  - PDF report;
+  - self-contained HTML page;
+  - Excel workbook (every table);
+  - CSV tables (zip);
+  - one-page infographic PNG.
+
+  Job outputs are private and are deleted after 30 days.
+- **Limits and cost.**
+  - Daily limits per user: 4 RBN uploads, 10 comparisons and 20 Cabrillo logs.
+  - A $20/month budget alert on the `app=rbncompare` cost tag.
+  - Error alarms, and a cost and usage email on the 1st of each month.
+
+## Layout
+
+- `template.yaml`: the SAM stack. It holds:
+  - one data bucket, the website bucket and CloudFront;
+  - the HTTP API with a Cognito JWT authorizer;
+  - the DynamoDB table (quotas, uploads, jobs);
+  - four Lambda functions from one container image;
+  - the budget, the alarms and the SNS topic.
+- `certificate.yaml`: the ACM certificate. It must be in us-east-1, because CloudFront only accepts certificates from there.
+- `deploy.sh`, `update-calendar.sh`, `invite-user.sh`, `verify-deployment.sh`: the scripts for running the site.
+- `calendar/contests.json`: the contest calendar (dates, mode, bands, exchange, position type, source URL, date checked).
+- `backend/app/`: the Python code.
+  - `ingest.py`: RBN zip to Parquet.
+  - `analysis.py`: the comparison.
+  - `charts.py`, `outputs.py` and `narrative.py`: the reports.
+  - `api.py`: the HTTP routes.
+  - `worker.py`: background jobs.
+  - `cabrillo.py`, `places.py` and `contests.py`: logs, positions and the calendar.
+- `frontend/`: the static site (plain HTML, CSS and JS; no libraries). `config.js` is written by `deploy.sh`.
+- `tests/`: unit tests, plus an end-to-end test that runs a full five-station job on the CQWW CW 2026 data.
+
+## Deploy
+
+This uses the same AWS account and region (us-east-2) as 10ghz.microwavedx.com. You need the AWS CLI, the SAM CLI, Python 3 and Docker running.
+
+```bash
+./deploy.sh
+```
+
+The script:
+- finds the microwavedx.com hosted zone;
+- creates the certificate;
+- builds and deploys the stack;
+- publishes the calendar and the site.
+
+If you don't set `ALERT_EMAIL`, it reuses the alert email from the 10 GHz stack. Confirm the SNS subscription email that arrives, so the alarms and the monthly report reach you.
+
+To invite someone (they get a temporary password by email):
+
+```bash
+./invite-user.sh someone@example.com
+```
+
+Add `admin` to also put them in the admins group, or `resend` if their temporary password expired.
+
+To publish calendar edits without a full redeploy:
+
+```bash
+./update-calendar.sh
+```
+
+## Develop and test locally
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt pytest
+.venv/bin/python tools/ingest_local.py ~/Downloads/20261128.zip ~/Downloads/20261129.zip
+.venv/bin/python -m pytest tests
+```
+
+Local runs use `.localdata/` instead of S3 and an in-memory table instead of DynamoDB.
+
+## Editing the calendar
+
+Each contest entry has these fields:
+- `id`, `name`;
+- `mode` (`CW`, `RTTY`, `MIXED` or `SSB`);
+- `start` and `end` in UTC (`end` is the first second after the contest);
+- `bands`, `exchange`;
+- `location` (`grid`, `state` or `section`);
+- `source` (the rules page) and `checked` (the date you read it).
+
+`tools/check_calendar.py` validates the file, and `deploy.sh` and `update-calendar.sh` run it before publishing. Take dates and exchanges from the sponsor's own rules page.
+
+## What has and hasn't been checked
+
+- **Checked here:**
+  - Ingest of the real 28–29 Nov 2026 RBN files: 8.0 M and 7.9 M CW/RTTY spots, about 10 s each, peak memory about 2.3 GB.
+  - The analysis reproduces the published CQWW CW 2026 fixed-effects results exactly.
+  - All five outputs build. The PDF, infographic and charts were inspected.
+  - The unit and end-to-end tests pass. They cover the API, quotas, Cabrillo upload, the job, downloads and delete.
+  - The SAM template validates, and the container image builds.
+- **Calendar.** The dates and exchanges were read from each sponsor's rules on 2026-12-05. For ARRL DX, Sweepstakes and IARU HF the pages give only the rule ("third full weekend…"), so those dates are computed from the rule, and a test checks them.
+- **Not yet verified:**
+  - the deployed site;
+  - Cognito sign-in in a browser;
+  - presigned uploads from a browser;
+  - the monthly cost email.
+
+  Run `./verify-deployment.sh` after deploying.
+- **Approximate positions.** State, province and section positions are approximate centres. They only place stations in the distance bins.
+
+## Sources
+
+- Reverse Beacon Network raw data and node list: https://www.reversebeacon.net/
+- Cabrillo 3.0: https://wwrof.org/cabrillo/ (header and QSO-line specs, read 2026-12-05)
+- ARRL/RAC sections: https://contests.arrl.org/contestmultipliers.php?a=wve (read 2026-12-05)
+- Contest rules: the `source` URL of each calendar entry
+- Kp, ap, F10.7 and sunspot number: GFZ Helmholtz Centre for Geosciences (CC BY 4.0; sunspot numbers WDC-SILSO, CC BY-NC 4.0)
+
+## License
+
+MIT. See `LICENSE`.

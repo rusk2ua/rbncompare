@@ -1,0 +1,131 @@
+"""Unit tests: positions, Cabrillo reading, the calendar, quotas and request validation."""
+import datetime as dt
+import json
+import pathlib
+
+import pytest
+
+import api
+import cabrillo
+import contests
+import db
+import places
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def test_grid_centres():
+    assert places.grid_to_latlon("DM42MM") == (32.5208, -110.9583)
+    assert places.grid_to_latlon("FN42") == (42.5, -71.0)
+    assert places.grid_to_latlon("ZZ99") is None
+
+
+def test_sections_match_arrl_list():
+    # 85 sections per https://contests.arrl.org/contestmultipliers.php?a=wve (checked 2026-12-05)
+    assert len(places.SECTIONS) == 85
+    for s in ["EMA", "NLI", "WCF", "SCV", "GH", "ONE", "ONN", "ONS", "TER", "MDC", "PAC"]:
+        assert s in places.SECTIONS
+
+
+def test_resolve():
+    assert places.resolve("state", "nm")[0] == 34.4
+    assert places.resolve("section", "WNY")[2].startswith("Western New York")
+    assert places.resolve("grid", "nope")[0] is None
+    assert places.resolve("none", "")[0] is None
+
+
+def test_cabrillo_sample():
+    lg = cabrillo.parse((ROOT / "tests/data/sample.log").read_bytes())
+    assert lg["call"] == "K2XYZ"
+    assert lg["category"] == {"type": "sosb", "band": "15m"}
+    assert lg["position"]["section"] == "WNY" and lg["position"]["grid"] == "FN12"
+    assert list(lg["qsos"].band) == ["15m"] * 3
+
+
+def test_cabrillo_rejects_non_logs():
+    with pytest.raises(cabrillo.CabrilloError):
+        cabrillo.parse(b"hello")
+
+
+def test_calendar_is_valid_and_bundled_copy_matches():
+    cal = json.loads((ROOT / "calendar/contests.json").read_text())
+    assert contests.validate(cal) == []
+    assert (ROOT / "backend/app/data/contests.json").read_text() == (ROOT / "calendar/contests.json").read_text()
+
+
+def full_weekend(year, month, n, last=False):
+    """Saturday of the n-th (or last) weekend whose Saturday and Sunday are both in the month."""
+    sats = [dt.date(year, month, d) for d in range(1, 32) if _ok(year, month, d) and dt.date(year, month, d).weekday() == 5
+            and _ok(year, month, d + 1)]
+    return sats[-1] if last else sats[n - 1]
+
+
+def _ok(y, m, d):
+    try:
+        dt.date(y, m, d)
+        return True
+    except ValueError:
+        return False
+
+
+@pytest.mark.parametrize("cid,rule", [
+    ("cqww-cw-2026", ("last", 11)), ("cqww-rtty-2026", ("last", 9)), ("cqww-ssb-2026", ("last", 10)),
+    ("cqwpx-cw-2026", ("last", 5)), ("arrldx-cw-2026", (3, 2)), ("iaru-hf-2026", (2, 7)),
+    ("wae-cw-2026", (2, 8)), ("wae-rtty-2026", (2, 11)), ("arrl10-2026", (2, 12))])
+def test_rule_based_dates(cid, rule):
+    """Dates written into the calendar agree with each sponsor's 'n-th full weekend' rule."""
+    c = contests.get(cid)
+    n, month = rule
+    sat = full_weekend(2026, month, 1, last=True) if n == "last" else full_weekend(2026, month, n)
+    assert c["start_dt"].date() == sat
+
+
+def test_ss_and_160_dates():
+    sat = full_weekend(2026, 11, 1)
+    assert contests.get("ss-cw-2026")["start_dt"] == dt.datetime(sat.year, 11, sat.day, 21, tzinfo=dt.timezone.utc)
+    sat = full_weekend(2026, 12, 1)   # ARRL 160 starts 2200Z on the Friday before
+    assert contests.get("arrl160-2026")["start_dt"].date() == sat - dt.timedelta(days=1)
+
+
+def test_days_and_lookup():
+    c = contests.get("cqww-cw-2026")
+    assert contests.days(c) == ["2026-11-28", "2026-11-29"]
+    ids = [x["id"] for x in contests.for_day("2026-10-17")]
+    assert "nyqp-2026" in ids and "stew-2026-10" in ids
+    assert contests.days(contests.get("nyqp-2026")) == ["2026-10-17", "2026-10-18"]
+
+
+def test_quota():
+    for _ in range(db.LIMITS["rbn"]):
+        db.take("u-test", "rbn")
+    with pytest.raises(db.QuotaExceeded):
+        db.take("u-test", "rbn")
+
+
+def ev(method, path, route=None, body=None, sub="u1", params=None):
+    return {"routeKey": f"{method} {route or path}", "requestContext": {"http": {"method": method},
+            "authorizer": {"jwt": {"claims": {"sub": sub}}}}, "body": json.dumps(body) if body else None,
+            "pathParameters": params or {}}
+
+
+def test_api_requires_sign_in():
+    e = ev("GET", "/api/me")
+    e["requestContext"]["authorizer"] = {}
+    assert api.handle(e)["statusCode"] == 401
+
+
+@pytest.mark.parametrize("call,ok", [("K2XYZ", True), ("K2XYZ/7", True), ("VP2E/K2XYZ", True), ("K2", False),
+                                     ("ABC", False), ("K2XYZ;", False)])
+def test_call_validation(call, ok):
+    assert bool(api.CALL_RE.match(call)) and 3 <= len(call) <= 15 if ok else not (
+        api.CALL_RE.match(call) and 3 <= len(call) <= 15)
+
+
+def test_job_rejects_ssb_and_grid_in_state_contest():
+    r = api.handle(ev("POST", "/api/jobs", body={"contest": "cqww-ssb-2026", "stations": [{"call": "K2XYZ"}],
+                                                 "formats": ["pdf"]}))
+    assert r["statusCode"] == 400 and "SSB" in r["body"]
+    c = contests.get("cqww-cw-2026")
+    with pytest.raises(api.HttpError):
+        api._station({"call": "K2XYZ", "category": {"type": "soab"}, "position": {"kind": "grid", "value": "FN12"}},
+                     c, "u1")

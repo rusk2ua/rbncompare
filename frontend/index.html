@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rbncompare: contest signals from the Reverse Beacon Network</title>
+<meta name="description" content="Compare up to five stations in a CW or RTTY contest using Reverse Beacon Network data.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="config.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">rbncompare</div>
+  <div class="who" id="who" hidden>
+    <span id="who-email"></span>
+    <button type="button" class="link" id="signout">Sign out</button>
+  </div>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Compare contest signals from the Reverse Beacon Network</h1>
+    <p>Pick a CW or RTTY contest, enter up to five calls, and get a report on how the RBN's skimmers heard each
+      station: signal strength at the same skimmers, reach by region and distance, and when each station was calling
+      CQ. Add Cabrillo logs if you have them.</p>
+  </section>
+
+  <section id="signin" class="card" hidden>
+    <h2>Sign in</h2>
+    <p>rbncompare is invite only. If you have an invitation, sign in with the email address and temporary password it
+      gave you.</p>
+    <button type="button" class="primary" id="signin-btn">Sign in</button>
+  </section>
+
+  <div id="app" hidden>
+    <p class="usage" id="usage"></p>
+
+    <section class="card">
+      <h2><span class="step">1</span> Contest</h2>
+      <label for="contest">Contest with RBN data on file</label>
+      <select id="contest"></select>
+      <p class="hint" id="contest-info"></p>
+
+      <details id="upload-box">
+        <summary>Upload RBN data for another contest</summary>
+        <p>Download the daily files for the contest weekend from the
+          <a href="https://www.reversebeacon.net/raw_data/" rel="noopener" target="_blank">RBN raw data page</a>
+          (one <code>YYYYMMDD.zip</code> per UTC day, about 90 MB each) and add them here. The contest is detected
+          from the dates in the files. Files already on file for that day are skipped, and everyone signed in can use
+          the RBN data you add.</p>
+        <input type="file" id="rbn-files" accept=".zip,application/zip" multiple>
+        <ul id="rbn-progress" class="progress-list"></ul>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span> Stations</h2>
+      <p class="hint">The first station is the reference the others are compared with. Calls must match the RBN exactly
+        (portable forms such as /7 are reported separately).</p>
+      <div id="stations"></div>
+      <button type="button" class="secondary" id="add-station">Add a station</button>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">3</span> Outputs</h2>
+      <div class="formats" id="formats">
+        <label><input type="checkbox" value="pdf" checked> PDF report</label>
+        <label><input type="checkbox" value="html" checked> Web page (HTML)</label>
+        <label><input type="checkbox" value="xlsx"> Excel workbook</label>
+        <label><input type="checkbox" value="csv"> CSV tables (zip)</label>
+        <label><input type="checkbox" value="png"> Infographic (PNG)</label>
+      </div>
+      <button type="button" class="primary" id="run">Run the comparison</button>
+      <p class="status" id="run-status" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Your comparisons</h2>
+      <p class="hint" id="jobs-hint"></p>
+      <div id="jobs"></div>
+    </section>
+  </div>
+</main>
+
+<template id="station-tpl">
+  <fieldset class="station">
+    <legend></legend>
+    <div class="row">
+      <label>Call <input type="text" class="call" autocomplete="off" spellcheck="false" maxlength="15"
+                         placeholder="K2XYZ"></label>
+      <label>Category
+        <select class="cat">
+          <option value="soab">Single op, all band</option>
+          <option value="sosb">Single op, single band</option>
+          <option value="ms">Multi-single</option>
+          <option value="m2">Multi-two</option>
+          <option value="mm">Multi-multi</option>
+          <option value="checklog">Checklog / not stated</option>
+        </select>
+      </label>
+      <label class="band-wrap" hidden>Band <select class="band"></select></label>
+      <label class="pos-wrap"><span class="pos-label">Location</span>
+        <select class="pos-select"></select>
+        <input type="text" class="pos-grid" maxlength="6" placeholder="FN12" hidden spellcheck="false">
+      </label>
+    </div>
+    <div class="row cab-row">
+      <label class="file">Cabrillo log (optional) <input type="file" class="cab" accept=".log,.cbr,.txt,text/plain"></label>
+      <span class="cab-status"></span>
+      <button type="button" class="link remove">Remove station</button>
+    </div>
+  </fieldset>
+</template>
+
+<footer class="foot">
+  Data: <a href="https://www.reversebeacon.net/" rel="noopener" target="_blank">Reverse Beacon Network</a>.
+  Contest dates from each sponsor's rules; geomagnetic data from GFZ Potsdam.
+  RBN files are kept for everyone; your Cabrillo logs and results are private and deleted after the period shown.
+</footer>
+</body>
+</html>

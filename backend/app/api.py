@@ -1,0 +1,284 @@
+"""HTTP API (API Gateway HTTP API, Cognito JWT authorizer on every route). Light imports only: this function
+answers the browser, so it must start fast; the heavy work runs in the ingest and analysis functions."""
+import base64
+from decimal import Decimal
+import datetime as dt
+import json
+import os
+import re
+import time
+import uuid
+
+import contests
+import db
+import places
+import storage
+
+MAX_RBN_BYTES = 250 * 1024 * 1024
+MAX_CAB_BYTES = 5 * 1024 * 1024
+MAX_STATIONS = 5
+RETENTION_DAYS = int(os.environ.get("RESULT_RETENTION_DAYS", "30"))
+ANALYSIS_FUNCTION = os.environ.get("ANALYSIS_FUNCTION", "")
+FORMATS = ["pdf", "html", "xlsx", "csv", "png"]
+CATEGORY_TYPES = ["soab", "sosb", "ms", "m2", "mm", "checklog"]
+CALL_RE = re.compile(r"^(?=.*[0-9])(?=.*[A-Z])[A-Z0-9]+(/[A-Z0-9]+)*$")
+ID_RE = re.compile(r"^[a-f0-9]{32}$")
+FILENAMES = {"pdf": "pdf", "html": "html", "xlsx": "xlsx", "csv": "csv.zip", "png": "png"}
+CONTENT_TYPES = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
+                 "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                 "csv": "application/zip", "png": "image/png"}
+
+
+class HttpError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def resp(status, body):
+    return {"statusCode": status, "headers": {"content-type": "application/json", "cache-control": "no-store"},
+            "body": json.dumps(body, default=str)}
+
+
+def claims(event):
+    c = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
+    if not c.get("sub"):
+        raise HttpError(401, "sign in first")
+    groups = c.get("cognito:groups", "")
+    return {"sub": c["sub"], "admin": "admins" in str(groups)}
+
+
+def body(event):
+    b = event.get("body") or "{}"
+    if event.get("isBase64Encoded"):
+        b = base64.b64decode(b).decode()
+    try:
+        return json.loads(b)
+    except ValueError:
+        raise HttpError(400, "request body is not JSON")
+
+
+# ------------------------------------------------------------------ routes
+def me(user, ev):
+    return {"limits": db.LIMITS, "used_today": db.used_today(user["sub"]), "admin": user["admin"],
+            "max_stations": MAX_STATIONS, "formats": FORMATS, "retention_days": RETENTION_DAYS,
+            "places": {"state": places.options("state"), "section": places.options("section")}}
+
+
+def list_contests(user, ev):
+    have = contests.available_days()
+    return {"contests": [contests.public(c, have) for c in contests.load()], "days": sorted(have)}
+
+
+def list_data(user, ev):
+    out = []
+    for d in contests.available_days():
+        try:
+            m = storage.get_json(f"rbn/parquet/{d}/meta.json")
+        except Exception:
+            continue
+        out.append({k: m.get(k) for k in ("day", "rows", "by_mode", "skimmers", "ingested")})
+    return {"days": out}
+
+
+def new_rbn_upload(user, ev):
+    b = body(ev)
+    size = int(b.get("size") or 0)
+    if not 0 < size <= MAX_RBN_BYTES:
+        raise HttpError(400, "an RBN daily zip is about 90 MB; files over 250 MB are refused")
+    if not str(b.get("filename", "")).lower().endswith(".zip"):
+        raise HttpError(400, "upload the RBN daily .zip file as downloaded from reversebeacon.net")
+    try:
+        db.take(user["sub"], "rbn")
+    except db.QuotaExceeded:
+        raise HttpError(429, f"daily limit reached ({db.LIMITS['rbn']} RBN uploads per day)")
+    uid = uuid.uuid4().hex
+    key = f"rbn/incoming/{uid}.zip"
+    db.put({"pk": f"UPLOAD#{uid}", "sk": "meta", "user": user["sub"], "kind": "rbn", "status": "waiting",
+            "filename": str(b["filename"])[:120], "size": size, "created": dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z",
+            "expires": int(time.time()) + 30 * 86400})
+    return {"id": uid, "post": storage.presign_post(key, MAX_RBN_BYTES, "application/zip", tiered=True)}
+
+
+def upload_status(user, ev):
+    uid = ev["pathParameters"]["id"]
+    if not ID_RE.match(uid):
+        raise HttpError(404, "no such upload")
+    it = db.get(f"UPLOAD#{uid}", "meta")
+    if not it or it.get("user") != user["sub"]:
+        raise HttpError(404, "no such upload")
+    out = {k: it.get(k) for k in ("status", "day", "message", "filename", "kind")}
+    if it.get("day"):
+        have = contests.available_days()
+        out["contests"] = [contests.public(c, have) for c in contests.for_day(it["day"])]
+    return out
+
+
+def new_cabrillo_upload(user, ev):
+    b = body(ev)
+    size = int(b.get("size") or 0)
+    if not 0 < size <= MAX_CAB_BYTES:
+        raise HttpError(400, "Cabrillo logs must be under 5 MB")
+    try:
+        db.take(user["sub"], "cab")
+    except db.QuotaExceeded:
+        raise HttpError(429, f"daily limit reached ({db.LIMITS['cab']} Cabrillo files per day)")
+    uid = uuid.uuid4().hex
+    key = f"users/{user['sub']}/cabrillo/{uid}.log"
+    return {"id": uid, "post": storage.presign_post(key, MAX_CAB_BYTES, "text/plain")}
+
+
+def cabrillo_summary(user, ev):
+    import cabrillo
+    uid = ev["pathParameters"]["id"]
+    if not ID_RE.match(uid):
+        raise HttpError(404, "no such log")
+    key = f"users/{user['sub']}/cabrillo/{uid}.log"
+    if not storage.exists(key):
+        raise HttpError(404, "log not uploaded yet")
+    try:
+        lg = cabrillo.parse(storage.get_bytes(key))
+    except cabrillo.CabrilloError as e:
+        raise HttpError(400, f"can't read this log: {e}")
+    q = lg["qsos"]
+    return {"id": uid, "call": lg["call"], "category": lg["category"], "position": lg["position"],
+            "contest": lg["header"].get("CONTEST", ""), "qsos": len(q), "first": q.time.min(), "last": q.time.max(),
+            "bands": sorted(q.band.dropna().unique().tolist()), "bad_lines": lg["bad_lines"]}
+
+
+def _station(s, contest, user):
+    call = str(s.get("call", "")).strip().upper()
+    if not CALL_RE.match(call) or not 3 <= len(call) <= 15:
+        raise HttpError(400, f"'{call}' is not a call sign")
+    cat = s.get("category") or {}
+    if cat.get("type") not in CATEGORY_TYPES:
+        raise HttpError(400, f"{call}: choose a category")
+    band = cat.get("band")
+    if cat["type"] == "sosb" and band not in contest["bands"]:
+        raise HttpError(400, f"{call}: choose the band for the single-band entry")
+    pos = s.get("position") or {}
+    kind = pos.get("kind", "none")
+    if kind not in ("grid", "state", "section", "none"):
+        raise HttpError(400, f"{call}: unknown position type")
+    if kind == "grid" and contest["location"] != "grid":
+        raise HttpError(400, f"{call}: this contest doesn't use grid squares; choose a state or section")
+    lat, lon, label = places.resolve(kind, pos.get("value", ""))
+    if kind != "none" and lat is None:
+        raise HttpError(400, f"{call}: {label}")
+    cab = s.get("cabrillo")
+    if cab and (not ID_RE.match(str(cab)) or not storage.exists(f"users/{user}/cabrillo/{cab}.log")):
+        raise HttpError(400, f"{call}: Cabrillo log not found; upload it again")
+    return {"call": call, "category": {"type": cat["type"], "band": band if cat["type"] == "sosb" else None},
+            "position": {"kind": kind, "value": str(pos.get("value", "")).upper()[:6]}, "lat": lat, "lon": lon,
+            "position_label": label, "cabrillo": cab or None}
+
+
+def new_job(user, ev):
+    b = body(ev)
+    try:
+        c = contests.get(str(b.get("contest", "")))
+    except KeyError:
+        raise HttpError(400, "unknown contest")
+    pub = contests.public(c)
+    if not pub["analysed"]:
+        raise HttpError(400, f"{c['name']} is an SSB contest; the RBN only spots CW and RTTY")
+    if pub["missing_days"]:
+        raise HttpError(400, "RBN data missing for " + ", ".join(pub["missing_days"]) + "; upload those days first")
+    st = b.get("stations") or []
+    if not 1 <= len(st) <= MAX_STATIONS:
+        raise HttpError(400, f"enter 1 to {MAX_STATIONS} stations")
+    stations = [_station(s, c, user["sub"]) for s in st]
+    calls = [s["call"] for s in stations]
+    if len(set(calls)) != len(calls):
+        raise HttpError(400, "each call sign once, please")
+    fmts = [f for f in FORMATS if f in (b.get("formats") or [])]
+    if not fmts:
+        raise HttpError(400, "choose at least one output")
+    try:
+        db.take(user["sub"], "jobs")
+    except db.QuotaExceeded:
+        raise HttpError(429, f"daily limit reached ({db.LIMITS['jobs']} analyses per day)")
+    jid = uuid.uuid4().hex
+    now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    job = {"pk": f"USER#{user['sub']}", "sk": f"JOB#{now.isoformat()}Z#{jid}", "id": jid, "status": "queued",
+           "contest": c["id"], "contest_name": c["name"], "stations": stations, "formats": fmts,
+           "created": now.isoformat() + "Z", "expires": int(time.time()) + RETENTION_DAYS * 86400}
+    db.put(json.loads(json.dumps(job), parse_float=Decimal))   # DynamoDB stores numbers as Decimal
+    payload = {"action": "analyze", "user": user["sub"], "sk": job["sk"]}
+    if ANALYSIS_FUNCTION:
+        import boto3
+        boto3.client("lambda").invoke(FunctionName=ANALYSIS_FUNCTION, InvocationType="Event",
+                                      Payload=json.dumps(payload).encode())
+    else:   # local development: run inline
+        import worker
+        worker.analyze(payload)
+    return {"id": jid}
+
+
+def _job_public(it, urls=False):
+    out = {k: it.get(k) for k in ("id", "status", "contest", "contest_name", "formats", "created", "finished",
+                                  "error", "summary")}
+    out["calls"] = [s["call"] for s in it.get("stations", [])]
+    out["expires"] = dt.datetime.fromtimestamp(int(it["expires"]), dt.UTC).strftime("%Y-%m-%d") if it.get("expires") else None
+    if urls and it.get("status") == "done":
+        out["downloads"] = {f: storage.presign_get(k, k.rsplit("/", 1)[-1]) for f, k in (it.get("outputs") or {}).items()}
+    return out
+
+
+def _find_job(user, jid):
+    if not ID_RE.match(jid):
+        raise HttpError(404, "no such job")
+    for it in db.query(f"USER#{user['sub']}", "JOB#", limit=200):
+        if it.get("id") == jid:
+            return it
+    raise HttpError(404, "no such job")
+
+
+def list_jobs(user, ev):
+    return {"jobs": [_job_public(it) for it in db.query(f"USER#{user['sub']}", "JOB#", limit=50)]}
+
+
+def get_job(user, ev):
+    return _job_public(_find_job(user, ev["pathParameters"]["id"]), urls=True)
+
+
+def delete_job(user, ev):
+    it = _find_job(user, ev["pathParameters"]["id"])
+    for k in (it.get("outputs") or {}).values():
+        storage.delete(k)
+    for s in it.get("stations", []):
+        if s.get("cabrillo"):
+            storage.delete(f"users/{user['sub']}/cabrillo/{s['cabrillo']}.log")
+    db.delete(it["pk"], it["sk"])
+    return {"deleted": it["id"]}
+
+
+ROUTES = {
+    ("GET", "/api/me"): me,
+    ("GET", "/api/contests"): list_contests,
+    ("GET", "/api/data"): list_data,
+    ("POST", "/api/uploads/rbn"): new_rbn_upload,
+    ("GET", "/api/uploads/{id}"): upload_status,
+    ("POST", "/api/uploads/cabrillo"): new_cabrillo_upload,
+    ("GET", "/api/cabrillo/{id}"): cabrillo_summary,
+    ("POST", "/api/jobs"): new_job,
+    ("GET", "/api/jobs"): list_jobs,
+    ("GET", "/api/jobs/{id}"): get_job,
+    ("DELETE", "/api/jobs/{id}"): delete_job,
+}
+
+
+def handle(event):
+    key = (event.get("requestContext", {}).get("http", {}).get("method"), event.get("routeKey", " ").split(" ", 1)[-1])
+    fn = ROUTES.get(key)
+    if not fn:
+        return resp(404, {"error": "not found"})
+    try:
+        return resp(200, fn(claims(event), event))
+    except HttpError as e:
+        return resp(e.status, {"error": e.message})
+    except Exception as e:  # unexpected: log it, keep details out of the response
+        print("ERROR", key, repr(e))
+        import traceback
+        traceback.print_exc()
+        return resp(500, {"error": "server error; try again, or tell the site admin"})

@@ -1,0 +1,631 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  rbncompare - compare up to five stations in a CW or RTTY contest from Reverse Beacon Network data.
+  Static site on S3 + CloudFront; HTTP API + Lambda (one container image, four functions); Cognito
+  (invite only); one data bucket for RBN files (Intelligent-Tiering, kept indefinitely), private Cabrillo
+  logs and job outputs (expire after ResultRetentionDays). Deploy with deploy.sh.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: ''
+    Description: Custom host name (rbncompare.microwavedx.com). Blank = the *.cloudfront.net URL only.
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: ACM certificate in us-east-1 for DomainName (certificate.yaml). Required when DomainName is set.
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: Route 53 hosted zone for the domain; alias records are created when set.
+  SiteUrl:
+    Type: String
+    Default: https://localhost/
+    Description: >
+      Sign-in return address when DomainName is blank (the CloudFront URL with a trailing slash; deploy.sh
+      fills it in on a second pass). Ignored when DomainName is set.
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Address for budget alerts, error alarms and the monthly cost report.
+  AppTag:
+    Type: String
+    Default: rbncompare
+    AllowedPattern: '^[A-Za-z0-9._-]{1,64}$'
+    Description: Value of the "app" cost allocation tag; the budget and cost report filter on it.
+  AppBudgetUsd:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Monthly budget (USD) for resources tagged app=<AppTag>.
+  ResultRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Days before job outputs and uploaded Cabrillo logs are deleted.
+  LimitRbnUploads:
+    Type: Number
+    Default: 4
+    Description: RBN uploads per user per UTC day.
+  LimitJobs:
+    Type: Number
+    Default: 10
+    Description: Analysis jobs per user per UTC day.
+  LimitCabrillo:
+    Type: Number
+    Default: 20
+    Description: Cabrillo uploads per user per UTC day.
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: >
+      Concurrency cap for the ingest and analysis functions (a hard cost limit). 0 = none; deploy.sh sets 2
+      when the account's Lambda limit allows reserving it.
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref DomainName, '']]
+  HasDns: !And [!Condition HasDomain, !Not [!Equals [!Ref HostedZoneId, '']]]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+
+Rules:
+  CustomDomainNeedsCertificate:
+    RuleCondition: !Not [!Equals [!Ref DomainName, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref CertificateArn, '']]
+        AssertDescription: CertificateArn (an ACM certificate in us-east-1) is required when DomainName is set.
+
+Globals:
+  Function:
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        STORAGE_MODE: s3
+        DATA_BUCKET: !Sub '${AWS::StackName}-data-${AWS::AccountId}'
+        TABLE_NAME: !Ref AppTable
+        RESULT_RETENTION_DAYS: !Ref ResultRetentionDays
+        LIMIT_RBN: !Ref LimitRbnUploads
+        LIMIT_JOBS: !Ref LimitJobs
+        LIMIT_CAB: !Ref LimitCabrillo
+        APP_TAG: !Ref AppTag
+        MPLCONFIGDIR: /tmp/matplotlib
+
+Resources:
+  # ---------------------------------------------------------------- storage
+  # Named (not generated) so the functions' policies can name it without a circular reference through the
+  # bucket's S3 event notification.
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${AWS::StackName}-data-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      # Browsers upload straight to S3 with presigned POST forms (the signature is the authorisation).
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [POST]
+            AllowedOrigins: ['*']
+            AllowedHeaders: ['*']
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: Incoming
+            Status: Enabled
+            Prefix: rbn/incoming/
+            ExpirationInDays: 2
+          - Id: JobOutputs
+            Status: Enabled
+            Prefix: jobs/
+            ExpirationInDays: !Ref ResultRetentionDays
+          - Id: CabrilloLogs
+            Status: Enabled
+            Prefix: users/
+            ExpirationInDays: !Ref ResultRetentionDays
+          - Id: AbortUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+
+  WebsiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+
+  WebsiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebsiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub '${WebsiteBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+
+  AppTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+
+  # ---------------------------------------------------------------- sign-in (invite only)
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-users'
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: verified_email, Priority: 1}]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Your rbncompare invitation
+          EmailMessage: !Sub
+            - >-
+              You've been invited to rbncompare, which compares stations in CW and RTTY contests using Reverse
+              Beacon Network data.<br><br>Sign in at ${Url} with<br>email: {username}<br>temporary password:
+              {####}<br><br>You'll choose your own password the first time you sign in. The temporary password
+              expires in 7 days.
+            - Url: !If [HasDomain, !Sub 'https://${DomainName}/', 'the site address the admin sent you']
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: false
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 7
+      UserPoolTags:
+        app: !Ref AppTag
+
+  AdminsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admins
+      UserPoolId: !Ref UserPool
+      Description: Site administrators
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub '${AWS::StackName}-${AWS::AccountId}'
+      UserPoolId: !Ref UserPool
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      # The site's own address. (Not the CloudFront name: the API's authorizer needs this client, and
+      # CloudFront needs the API, so naming the distribution here would be circular.)
+      CallbackURLs: [!If [HasDomain, !Sub 'https://${DomainName}/', !Ref SiteUrl]]
+      LogoutURLs: [!If [HasDomain, !Sub 'https://${DomainName}/', !Ref SiteUrl]]
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+
+  # ---------------------------------------------------------------- API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Description: rbncompare API (reached through CloudFront at /api/*)
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 10
+      Auth:
+        DefaultAuthorizer: Cognito
+        Authorizers:
+          Cognito:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}'
+              audience: [!Ref UserPoolClient]
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 14}
+  IngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 30}
+  AnalysisLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 30}
+  ReportLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 30}
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Description: rbncompare API (contests, uploads, jobs)
+      MemorySize: 1024
+      Timeout: 25
+      ImageConfig: {Command: [handler.api]}
+      LoggingConfig: {LogGroup: !Ref ApiLogGroup}
+      Environment:
+        Variables:
+          ANALYSIS_FUNCTION: !Ref AnalysisFunction
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/incoming/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/users/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/jobs/*'
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/parquet/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/calendar/*'
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}'
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+              Resource: !GetAtt AppTable.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt AnalysisFunction.Arn
+      Events:
+        Me: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/me, Method: GET}}
+        Contests: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/contests, Method: GET}}
+        Data: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/data, Method: GET}}
+        NewRbn: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/uploads/rbn, Method: POST}}
+        UploadStatus: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/uploads/{id}', Method: GET}}
+        NewCabrillo: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/uploads/cabrillo, Method: POST}}
+        Cabrillo: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/cabrillo/{id}', Method: GET}}
+        NewJob: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/jobs, Method: POST}}
+        Jobs: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/jobs, Method: GET}}
+        Job: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/jobs/{id}', Method: GET}}
+        DeleteJob: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/jobs/{id}', Method: DELETE}}
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ./backend
+      DockerTag: v1
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Description: rbncompare RBN ingest (daily zip -> parquet tables)
+      MemorySize: 3008
+      Timeout: 300
+      EphemeralStorage: {Size: 2048}
+      ImageConfig: {Command: [handler.ingest]}
+      LoggingConfig: {LogGroup: !Ref IngestLogGroup}
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/*'
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}'
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt AppTable.Arn
+      Events:
+        Upload:
+          Type: S3
+          Properties:
+            Bucket: !Ref DataBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - {Name: prefix, Value: rbn/incoming/}
+                  - {Name: suffix, Value: .zip}
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ./backend
+      DockerTag: v1
+
+  AnalysisFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Description: rbncompare analysis jobs and report outputs
+      MemorySize: 3008
+      Timeout: 900
+      EphemeralStorage: {Size: 2048}
+      ImageConfig: {Command: [handler.analyze]}
+      LoggingConfig: {LogGroup: !Ref AnalysisLogGroup}
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0          # a failed job reports its error; don't re-run it
+        MaximumEventAgeInSeconds: 1800
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/parquet/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/calendar/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/users/*'
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/jobs/*'
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}'
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt AppTable.Arn
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ./backend
+      DockerTag: v1
+
+  ReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Description: rbncompare monthly cost and usage report (email via SNS)
+      MemorySize: 512
+      Timeout: 60
+      ImageConfig: {Command: [handler.report]}
+      LoggingConfig: {LogGroup: !Ref ReportLogGroup}
+      Environment:
+        Variables:
+          ALERT_TOPIC_ARN: !If [HasAlertEmail, !Ref AlertTopic, '']
+          APP_BUDGET_USD: !Ref AppBudgetUsd
+          SITE_URL: !If [HasDomain, !Sub 'https://${DomainName}', !Sub 'https://${Distribution.DomainName}']
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ce:GetCostAndUsage
+              Resource: '*'
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !GetAtt AppTable.Arn
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}'
+            - !If
+              - HasAlertEmail
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopic
+              - !Ref AWS::NoValue
+      Events:
+        Monthly:
+          Type: Schedule
+          Properties:
+            Description: rbncompare monthly cost report (1st of the month, 13:00 UTC)
+            Schedule: cron(0 13 1 * ? *)
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ./backend
+      DockerTag: v1
+
+  # ---------------------------------------------------------------- CDN
+  WebsiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-website'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-security-headers'
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: !Sub >-
+              default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+              connect-src 'self' https://${AWS::StackName}-data-${AWS::AccountId}.s3.${AWS::Region}.amazonaws.com
+              https://${AWS::StackName}-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com;
+              object-src 'none'; base-uri 'self';
+              form-action 'self' https://${AWS::StackName}-data-${AWS::AccountId}.s3.${AWS::Region}.amazonaws.com;
+              frame-ancestors 'none'
+          ContentTypeOptions: {Override: true}
+          FrameOptions: {FrameOption: DENY, Override: true}
+          ReferrerPolicy: {ReferrerPolicy: strict-origin-when-cross-origin, Override: true}
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: false
+            Override: true
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: rbncompare
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        Aliases: !If [HasDomain, [!Ref DomainName], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasDomain
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: website
+            DomainName: !GetAtt WebsiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebsiteOriginAccessControl.Id
+            S3OriginConfig: {OriginAccessIdentity: ''}
+          - Id: api
+            DomainName: !Sub '${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+              OriginReadTimeout: 30
+        DefaultCacheBehavior:
+          TargetOriginId: website
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # Managed-CachingOptimized
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+
+  DnsRecords:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: HasDns
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: !Ref DomainName
+          Type: A
+          AliasTarget: {DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2}
+        - Name: !Ref DomainName
+          Type: AAAA
+          AliasTarget: {DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2}
+
+  # ---------------------------------------------------------------- cost and error alerts
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlertEmail
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-alerts'
+      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+
+  AppBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasAlertEmail
+    Properties:
+      Budget:
+        BudgetName: !Sub '${AWS::StackName}-app'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref AppBudgetUsd, Unit: USD}
+        CostFilters:
+          TagKeyValue: [!Sub 'user:app$${AppTag}']
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+
+  AnalysisErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlertEmail
+    Properties:
+      AlarmDescription: rbncompare analysis or ingest function errors (a crash, not a user's bad file)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref AnalysisFunction}]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  IngestErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlertEmail
+    Properties:
+      AlarmDescription: rbncompare ingest function errors or timeouts
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref IngestFunction}]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlertEmail
+    Properties:
+      AlarmDescription: rbncompare API 5xx responses
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{Name: ApiId, Value: !Ref HttpApi}]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  WebsiteURL:
+    Value: !If [HasDomain, !Sub 'https://${DomainName}', !Sub 'https://${Distribution.DomainName}']
+  CloudFrontURL:
+    Value: !Sub 'https://${Distribution.DomainName}'
+  DistributionId:
+    Value: !Ref Distribution
+  WebsiteBucketName:
+    Value: !Ref WebsiteBucket
+  DataBucketName:
+    Value: !Ref DataBucket
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  CognitoDomain:
+    Value: !Sub '${AWS::StackName}-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com'
+  ApiFunctionName:
+    Value: !Ref ApiFunction
+  ReportFunctionName:
+    Value: !Ref ReportFunction

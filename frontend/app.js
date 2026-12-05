@@ -1,0 +1,387 @@
+/* rbncompare front end: Cognito sign-in (authorization code + PKCE), RBN and Cabrillo uploads straight to S3,
+   and analysis jobs through /api. No libraries; CONFIG comes from config.js (written by deploy.sh). */
+'use strict';
+
+const CFG = window.RBNCOMPARE_CONFIG || {};
+const REDIRECT = location.origin + '/';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const state = {me: null, contests: [], stations: []};
+
+/* ------------------------------------------------------------------ auth */
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function randomString(n = 48) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a); }
+
+async function signIn() {
+  const verifier = randomString(48);
+  const st = randomString(16);
+  sessionStorage.setItem('pkce', JSON.stringify({verifier, state: st}));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const q = new URLSearchParams({response_type: 'code', client_id: CFG.clientId, redirect_uri: REDIRECT,
+    scope: 'openid email', code_challenge_method: 'S256', code_challenge: challenge, state: st});
+  location.assign(`https://${CFG.cognitoDomain}/oauth2/authorize?${q}`);
+}
+
+function signOut() {
+  localStorage.removeItem('tokens');
+  const q = new URLSearchParams({client_id: CFG.clientId, logout_uri: REDIRECT});
+  location.assign(`https://${CFG.cognitoDomain}/logout?${q}`);
+}
+
+async function tokenRequest(params) {
+  const r = await fetch(`https://${CFG.cognitoDomain}/oauth2/token`, {method: 'POST',
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({client_id: CFG.clientId, ...params})});
+  if (!r.ok) throw new Error('sign-in failed');
+  const t = await r.json();
+  const old = JSON.parse(localStorage.getItem('tokens') || '{}');
+  const tokens = {access: t.access_token, id: t.id_token, refresh: t.refresh_token || old.refresh,
+    exp: Date.now() + (t.expires_in - 60) * 1000};
+  localStorage.setItem('tokens', JSON.stringify(tokens));
+  return tokens;
+}
+
+async function handleRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code')) return;
+  const saved = JSON.parse(sessionStorage.getItem('pkce') || '{}');
+  history.replaceState(null, '', '/');
+  if (!saved.verifier || saved.state !== q.get('state')) return;
+  sessionStorage.removeItem('pkce');
+  await tokenRequest({grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
+    code_verifier: saved.verifier});
+}
+
+async function accessToken() {
+  let t = JSON.parse(localStorage.getItem('tokens') || 'null');
+  if (!t) return null;
+  if (Date.now() > t.exp) {
+    if (!t.refresh) return null;
+    try { t = await tokenRequest({grant_type: 'refresh_token', refresh_token: t.refresh}); }
+    catch (e) { localStorage.removeItem('tokens'); return null; }
+  }
+  return t;
+}
+
+function emailFromIdToken(id) {
+  try { return JSON.parse(atob(id.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || ''; }
+  catch (e) { return ''; }
+}
+
+async function api(method, path, body) {
+  const t = await accessToken();
+  if (!t) { showSignIn(); throw new Error('Please sign in again.'); }
+  const r = await fetch(path, {method, headers: {authorization: `Bearer ${t.access}`,
+    ...(body ? {'content-type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showSignIn(); throw new Error('Please sign in again.'); }
+  if (!r.ok) throw new Error(j.error || `request failed (${r.status})`);
+  return j;
+}
+
+function showSignIn() { $('#signin').hidden = false; $('#app').hidden = true; $('#who').hidden = true; }
+
+/* ------------------------------------------------------------------ helpers */
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else e.setAttribute(k, v);
+  }
+  kids.forEach((k) => e.append(k));
+  return e;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmtDate = (s) => (s || '').replace('T', ' ').slice(0, 16);
+
+function postToS3(post, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    Object.entries(post.fields).forEach(([k, v]) => fd.append(k, v));
+    fd.append('file', file);
+    const x = new XMLHttpRequest();
+    x.open('POST', post.url);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress && onProgress(e.loaded / e.total);
+    x.onload = () => (x.status < 300 ? resolve() : reject(new Error(`upload refused (${x.status})`)));
+    x.onerror = () => reject(new Error('upload failed (network)'));
+    x.send(fd);
+  });
+}
+
+/* ------------------------------------------------------------------ contests */
+function currentContest() { return state.contests.find((c) => c.id === $('#contest').value); }
+
+function renderContests(selectId) {
+  const sel = $('#contest');
+  const keep = selectId || sel.value;
+  sel.replaceChildren();
+  const ready = state.contests.filter((c) => c.ready).reverse();
+  const partial = state.contests.filter((c) => c.analysed && !c.ready && c.missing_days.length < c.days.length).reverse();
+  if (!ready.length) sel.append(el('option', {value: '', text: 'No contest has RBN data yet: upload some below'}));
+  const g1 = el('optgroup', {label: 'Ready'});
+  ready.forEach((c) => g1.append(el('option', {value: c.id, text: `${c.name} (${c.start.slice(0, 10)})`})));
+  if (ready.length) sel.append(g1);
+  if (partial.length) {
+    const g2 = el('optgroup', {label: 'Some days missing'});
+    partial.forEach((c) => g2.append(el('option', {value: c.id, text: `${c.name} (${c.start.slice(0, 10)}): needs ${c.missing_days.join(', ')}`})));
+    sel.append(g2);
+  }
+  if (keep && state.contests.some((c) => c.id === keep)) sel.value = keep;
+  contestChanged();
+}
+
+function contestChanged() {
+  const c = currentContest();
+  const info = $('#contest-info');
+  if (!c) { info.textContent = ''; } else {
+    const where = {grid: 'grid square', section: 'ARRL/RAC section', state: 'state or province'}[c.location];
+    info.textContent = `${c.mode === 'MIXED' ? 'Mixed mode (CW and RTTY spots analysed)' : c.mode} · ` +
+      `${fmtDate(c.start)} to ${fmtDate(c.end)} UTC · bands ${c.bands.join(', ')} · exchange: ${c.exchange || 'n/a'} · ` +
+      `station location by ${where}` + (c.missing_days.length ? ` · RBN data still needed for ${c.missing_days.join(', ')}` : '');
+  }
+  $$('.station').forEach(updateStationFields);
+}
+
+async function loadContests(selectId) {
+  const r = await api('GET', '/api/contests');
+  state.contests = r.contests;
+  renderContests(selectId);
+}
+
+/* ------------------------------------------------------------------ RBN uploads */
+async function uploadRbn(files) {
+  const list = $('#rbn-progress');
+  for (const f of files) {
+    const li = el('li', {text: `${f.name}: starting…`});
+    list.append(li);
+    try {
+      const up = await api('POST', '/api/uploads/rbn', {filename: f.name, size: f.size});
+      await postToS3(up.post, f, (p) => { li.textContent = `${f.name}: uploading ${Math.round(p * 100)}%`; });
+      li.textContent = `${f.name}: uploaded; reading the spots (about 30 s)…`;
+      let s;
+      for (let i = 0; i < 120; i++) {
+        await sleep(i < 5 ? 3000 : 5000);
+        s = await api('GET', `/api/uploads/${up.id}`);
+        if (['ok', 'duplicate', 'error'].includes(s.status)) break;
+      }
+      if (!s || s.status === 'error' || !['ok', 'duplicate'].includes(s.status)) {
+        li.className = 'bad';
+        li.textContent = `${f.name}: ${s && s.message ? s.message : 'still processing; check back in a few minutes'}`;
+        continue;
+      }
+      const matched = (s.contests || []);
+      const analysed = matched.filter((c) => c.analysed);
+      let msg = `${f.name}: ${s.message}`;
+      if (!matched.length) {
+        msg += ` No contest in the calendar covers ${s.day}; ask the site admin to add it.`;
+        li.className = 'warn';
+      } else if (!analysed.length) {
+        msg += ` ${s.day} is ${matched.map((c) => c.name).join(' / ')}, an SSB contest; the RBN does not spot SSB, so it can't be compared.`;
+        li.className = 'warn';
+      } else {
+        msg += ' Contest: ' + analysed.map((c) => c.name + (c.ready ? ' (ready)' : ` (still needs ${c.missing_days.join(', ')})`)).join('; ');
+        li.className = 'ok';
+      }
+      li.textContent = msg;
+      const pick = analysed.find((c) => c.ready) || analysed[0];
+      await loadContests(pick && pick.ready ? pick.id : undefined);
+    } catch (e) {
+      li.className = 'bad';
+      li.textContent = `${f.name}: ${e.message}`;
+    }
+  }
+  refreshUsage();
+}
+
+/* ------------------------------------------------------------------ stations */
+function addStation(prefill) {
+  if ($$('.station').length >= (state.me ? state.me.max_stations : 5)) return;
+  const node = $('#station-tpl').content.firstElementChild.cloneNode(true);
+  $('#stations').append(node);
+  $('.cat', node).addEventListener('change', () => updateStationFields(node));
+  $('.remove', node).addEventListener('click', () => { node.remove(); renumber(); });
+  $('.cab', node).addEventListener('change', (e) => e.target.files[0] && uploadCabrillo(node, e.target.files[0]));
+  $('.call', node).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s/g, ''); });
+  updateStationFields(node);
+  if (prefill) fillStation(node, prefill);
+  renumber();
+}
+
+function renumber() {
+  $$('.station').forEach((s, i) => { $('legend', s).textContent = i === 0 ? 'Station 1 (reference)' : `Station ${i + 1}`; });
+  $('#add-station').disabled = $$('.station').length >= (state.me ? state.me.max_stations : 5);
+}
+
+function updateStationFields(node) {
+  const c = currentContest();
+  const bands = c ? c.bands : [];
+  const bandSel = $('.band', node);
+  const keep = bandSel.value;
+  bandSel.replaceChildren(...bands.map((b) => el('option', {value: b, text: b})));
+  if (bands.includes(keep)) bandSel.value = keep;
+  $('.band-wrap', node).hidden = $('.cat', node).value !== 'sosb';
+  const loc = c ? c.location : 'state';
+  const sel = $('.pos-select', node);
+  const grid = $('.pos-grid', node);
+  $('.pos-label', node).textContent = {grid: 'Grid square', section: 'ARRL/RAC section', state: 'State / province'}[loc];
+  grid.hidden = loc !== 'grid';
+  sel.hidden = loc === 'grid';
+  if (loc !== 'grid' && state.me) {
+    const want = sel.dataset.kind !== loc;
+    if (want) {
+      const keepPos = sel.value;
+      const opts = state.me.places[loc] || [];
+      sel.replaceChildren(el('option', {value: '', text: 'Not given / outside W/VE'}),
+        ...opts.map((o) => el('option', {value: o.code, text: `${o.code} – ${o.name}`})));
+      sel.dataset.kind = loc;
+      if (opts.some((o) => o.code === keepPos)) sel.value = keepPos;
+    }
+  }
+}
+
+function fillStation(node, info) {
+  if (info.call) $('.call', node).value = info.call;
+  if (info.category) {
+    $('.cat', node).value = info.category.type;
+    updateStationFields(node);
+    if (info.category.band) $('.band', node).value = info.category.band;
+  }
+  const c = currentContest();
+  const p = info.position || {};
+  if (c && c.location === 'grid' && p.grid) $('.pos-grid', node).value = p.grid;
+  else if (c && p[c.location]) $('.pos-select', node).value = p[c.location];
+  else if (c && c.location === 'state' && p.section) $('.pos-select', node).value = p.section.length === 2 ? p.section : '';
+}
+
+async function uploadCabrillo(node, file) {
+  const st = $('.cab-status', node);
+  st.className = 'cab-status';
+  st.textContent = 'Uploading…';
+  try {
+    const up = await api('POST', '/api/uploads/cabrillo', {filename: file.name, size: file.size});
+    await postToS3(up.post, file);
+    const s = await api('GET', `/api/cabrillo/${up.id}`);
+    node.dataset.cabrillo = up.id;
+    fillStation(node, s);
+    st.className = 'cab-status ok';
+    st.textContent = `${s.call}: ${s.qsos.toLocaleString()} QSOs, ${fmtDate(s.first)} to ${fmtDate(s.last)}` +
+      (s.contest ? ` (${s.contest})` : '') + '. Spots will be checked against this log.';
+  } catch (e) {
+    delete node.dataset.cabrillo;
+    st.className = 'cab-status bad';
+    st.textContent = e.message;
+  }
+  refreshUsage();
+}
+
+function readStations() {
+  const c = currentContest();
+  return $$('.station').map((n) => {
+    const type = $('.cat', n).value;
+    const loc = c ? c.location : 'state';
+    const value = loc === 'grid' ? $('.pos-grid', n).value.trim() : $('.pos-select', n).value;
+    return {call: $('.call', n).value.trim().toUpperCase(),
+      category: {type, band: type === 'sosb' ? $('.band', n).value : null},
+      position: value ? {kind: loc, value} : {kind: 'none'},
+      cabrillo: n.dataset.cabrillo || null};
+  }).filter((s) => s.call);
+}
+
+/* ------------------------------------------------------------------ jobs */
+async function runJob() {
+  const out = $('#run-status');
+  const c = currentContest();
+  const stations = readStations();
+  const formats = $$('#formats input:checked').map((i) => i.value);
+  if (!c || !c.ready) { out.className = 'status bad'; out.textContent = 'Choose a contest that has all its RBN data.'; return; }
+  if (!stations.length) { out.className = 'status bad'; out.textContent = 'Enter at least one call.'; return; }
+  $('#run').disabled = true;
+  out.className = 'status';
+  out.textContent = 'Starting…';
+  try {
+    const j = await api('POST', '/api/jobs', {contest: c.id, stations, formats});
+    out.textContent = 'Running: usually under a minute.';
+    await loadJobs();
+    for (let i = 0; i < 180; i++) {
+      await sleep(i < 10 ? 3000 : 6000);
+      const s = await api('GET', `/api/jobs/${j.id}`);
+      if (s.status === 'done') { out.className = 'status ok'; out.textContent = 'Done: download below.'; break; }
+      if (s.status === 'error') { out.className = 'status bad'; out.textContent = `The analysis failed: ${s.error}`; break; }
+    }
+    await loadJobs();
+  } catch (e) {
+    out.className = 'status bad';
+    out.textContent = e.message;
+  } finally {
+    $('#run').disabled = false;
+    refreshUsage();
+  }
+}
+
+const LABELS = {pdf: 'PDF', html: 'Web page', xlsx: 'Excel', csv: 'CSV (zip)', png: 'Infographic'};
+
+async function loadJobs() {
+  const r = await api('GET', '/api/jobs');
+  const box = $('#jobs');
+  box.replaceChildren();
+  if (!r.jobs.length) box.append(el('p', {class: 'hint', text: 'None yet.'}));
+  for (const j of r.jobs) {
+    const row = el('div', {class: 'job'});
+    row.append(el('div', {class: 'title', text: `${j.contest_name}: ${j.calls.join(', ')}`}));
+    const meta = `${fmtDate(j.created)} UTC · ${j.status}` + (j.expires ? ` · deleted ${j.expires}` : '') +
+      (j.summary && j.summary.not_heard && j.summary.not_heard.length ? ` · not spotted: ${j.summary.not_heard.join(', ')}` : '');
+    row.append(el('span', {class: 'meta', text: meta}));
+    if (j.status === 'error') row.append(el('span', {class: 'meta bad', text: j.error || ''}));
+    if (j.status === 'done') {
+      const dl = el('span', {class: 'dl'});
+      const b = el('button', {type: 'button', class: 'link', text: 'Get downloads'});
+      b.addEventListener('click', async () => {
+        const full = await api('GET', `/api/jobs/${j.id}`);
+        dl.replaceChildren(...Object.entries(full.downloads || {}).map(([f, u]) => el('a', {href: u, text: LABELS[f] || f})));
+      });
+      dl.append(b);
+      row.append(dl);
+    }
+    const del = el('button', {type: 'button', class: 'link', text: 'Delete'});
+    del.addEventListener('click', async () => {
+      if (!confirm('Delete this comparison, its downloads and any Cabrillo logs used?')) return;
+      await api('DELETE', `/api/jobs/${j.id}`);
+      loadJobs();
+    });
+    row.append(del);
+    box.append(row);
+  }
+  $('#jobs-hint').textContent = state.me ? `Results and Cabrillo logs are deleted after ${state.me.retention_days} days. Download links work for an hour; click again for fresh ones.` : '';
+}
+
+async function refreshUsage() {
+  try {
+    state.me = await api('GET', '/api/me');
+    const u = state.me.used_today, l = state.me.limits;
+    $('#usage').textContent = `Today (UTC): ${u.rbn}/${l.rbn} RBN uploads, ${u.jobs}/${l.jobs} comparisons, ${u.cab}/${l.cab} Cabrillo logs.`;
+  } catch (e) { /* shown elsewhere */ }
+}
+
+/* ------------------------------------------------------------------ start */
+async function start() {
+  $('#signin-btn').addEventListener('click', signIn);
+  $('#signout').addEventListener('click', signOut);
+  if (!CFG.clientId) { $('#signin').hidden = false; $('#signin-btn').disabled = true; return; }
+  try { await handleRedirect(); } catch (e) { /* fall through to sign in */ }
+  const t = await accessToken();
+  if (!t) { showSignIn(); return; }
+  $('#who-email').textContent = emailFromIdToken(t.id);
+  $('#who').hidden = false;
+  $('#app').hidden = false;
+  $('#signin').hidden = true;
+  await refreshUsage();
+  $('#contest').addEventListener('change', contestChanged);
+  $('#rbn-files').addEventListener('change', (e) => { uploadRbn(Array.from(e.target.files)); e.target.value = ''; });
+  $('#add-station').addEventListener('click', () => addStation());
+  $('#run').addEventListener('click', runJob);
+  await loadContests();
+  addStation();
+  addStation();
+  await loadJobs();
+}
+
+start();
