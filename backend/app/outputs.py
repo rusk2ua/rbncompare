@@ -10,6 +10,7 @@ import pandas as pd
 
 import charts
 import narrative
+import report
 
 FORMATS = ["pdf", "html", "xlsx", "csv", "png"]
 SITE = "rbncompare.microwavedx.com"
@@ -112,15 +113,18 @@ def build_xlsx(T, meta, path):
 CSS = """
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1b1b19;background:#fcfcfb;
 max-width:980px;margin:0 auto;padding:28px 18px 48px;line-height:1.5}
-h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:34px 0 8px;border-bottom:1px solid #e3e2dc;padding-bottom:4px}
+h1{font-size:30px;margin:0 0 6px;color:#1f3a5f}h2{font-size:20px;margin:34px 0 8px;color:#1f3a5f}
+h3{font-size:16px;margin:22px 0 6px;color:#1f3a5f}h4{font-size:14.5px;margin:16px 0 4px;color:#1f3a5f}
+.kicker{color:#5c5b56;font-size:13.5px;margin:0 0 2px}.lede{color:#5c5b56;font-size:18px;margin:0 0 8px}
+.note{font-size:13px;color:#5c5b56;font-style:italic}
 .sub{color:#5c5b56;margin:0 0 18px}figure{margin:18px 0}figure img{max-width:100%;height:auto;border:1px solid #ebeae5;
 border-radius:6px;background:#fff}figcaption{font-size:13px;color:#5c5b56;margin-top:4px}
 table{border-collapse:collapse;font-size:13px;margin:8px 0 4px;display:block;overflow-x:auto;max-width:100%}
 th,td{padding:4px 9px;border-bottom:1px solid #ebeae5;text-align:right;white-space:nowrap}
-th{background:#f3f2ee;font-weight:600}td:first-child,th:first-child{text-align:left}
+th{background:#e8eef8;font-weight:600}td:first-child,th:first-child{text-align:left}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:baseline}
 ul{padding-left:20px}li{margin:4px 0}footer{margin-top:36px;font-size:12.5px;color:#5c5b56}
-@media (prefers-color-scheme:dark){body{background:#1a1a19;color:#f0efec}th{background:#2a2a28}
+@media (prefers-color-scheme:dark){body{background:#1a1a19;color:#f0efec}th{background:#243246}h1,h2,h3,h4{color:#9cc0ef}.note,.kicker,.lede{color:#b5b4ab}
 th,td{border-color:#383834}.sub,figcaption,footer{color:#b5b4ab}h2{border-color:#383834}}
 """
 
@@ -140,105 +144,160 @@ def _html_table(df, calls_col=True, colors=None):
 
 
 def build_html(T, meta, figs, path):
-    colors = {c: charts.COLORS[i % 5] for i, c in enumerate(meta["calls"])}
-    e = html.escape
+    """The written report (report.py) as one self-contained page; figures are embedded PNGs."""
+    blocks = report.build(T, meta, figs)
+    title = next((t for k, t in [(b[0], b[1]) for b in blocks] if k == "title"), meta["contest"])
     parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
-             f"content='width=device-width,initial-scale=1'><title>{e(meta['contest'])}: RBN comparison</title>"
-             f"<style>{CSS}</style></head><body>",
-             f"<h1>{e(meta['contest'])}</h1><p class='sub'>Reverse Beacon Network comparison of "
-             f"{e(', '.join(meta['calls']))} · {e(meta['start'][:16])} to {e(meta['end'][:16])} UTC · "
-             f"reference station {e(meta['reference'])}</p>",
-             "<h2>Findings</h2><ul>" + "".join(f"<li>{e(f)}</li>" for f in narrative.findings(T, meta)) + "</ul>"]
-    for name, (b, cap) in figs.items():
-        parts.append(f"<figure><img alt='{e(cap)}' src='data:image/png;base64,{base64.b64encode(b).decode()}'>"
-                     f"<figcaption>{e(cap)}</figcaption></figure>")
-    parts.append("<h2>Tables</h2>")
-    for name, title, flt in REPORT_TABLES:
-        df = report_table(T, name, flt)
-        if df is not None:
-            parts.append(f"<h3>{e(title)}</h3>" + _html_table(df.head(60), colors=colors))
-    parts.append("<h2>Method</h2>" + "".join(f"<p><b>{e(k)}.</b> {e(v)}</p>" for k, v in README))
-    parts.append("<h2>Caveats</h2><ul>" + "".join(f"<li>{e(c)}</li>" for c in narrative.caveats(T, meta)) + "</ul>")
-    parts.append(f"<footer>Generated {dt.datetime.now(dt.UTC).replace(tzinfo=None):%Y-%m-%d %H:%M} UTC by {SITE}. Data: Reverse Beacon "
+             f"content='width=device-width,initial-scale=1'><title>{html.escape(title)}</title>"
+             f"<style>{CSS}</style></head><body>"]
+    fig_no = 0
+    for b in blocks:
+        k = b[0]
+        if k == "kicker":
+            parts.append(f"<p class='kicker'>{b[1]}</p>")
+        elif k == "title":
+            parts.append(f"<h1>{b[1]}</h1>")
+        elif k == "subtitle":
+            parts.append(f"<p class='lede'>{b[1]}</p>")
+        elif k == "meta":
+            parts.append(f"<p class='sub'>{b[1]}</p>")
+        elif k in ("h2", "h3", "h4"):
+            parts.append(f"<{k}>{b[1]}</{k}>")
+        elif k == "p":
+            parts.append(f"<p>{b[1]}</p>")
+        elif k == "note":
+            parts.append(f"<p class='note'>{b[1]}</p>")
+        elif k == "bullets":
+            parts.append("<ul>" + "".join(f"<li>{x}</li>" for x in b[1]) + "</ul>")
+        elif k == "table":
+            _, hdr, rows, _w = b
+            parts.append("<table><thead><tr>" + "".join(f"<th>{h}</th>" for h in hdr) + "</tr></thead><tbody>" +
+                         "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows) +
+                         "</tbody></table>")
+        elif k == "fig" and b[1] in figs:
+            fig_no += 1
+            png = figs[b[1]][0]
+            parts.append(f"<figure><img alt='{html.escape(b[2], quote=True)}' "
+                         f"src='data:image/png;base64,{base64.b64encode(png).decode()}'>"
+                         f"<figcaption>Figure {fig_no}. {b[2]}</figcaption></figure>")
+    parts.append(f"<footer>Generated {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC by {SITE}. Data: Reverse Beacon "
                  "Network (reversebeacon.net). Every table is in the Excel and CSV downloads.</footer></body></html>")
     pathlib.Path(path).write_text("".join(parts), encoding="utf-8")
 
 
 # ------------------------------------------------------------------ PDF
+def _fonts():
+    """DejaVu Sans (shipped with matplotlib) covers −, ±, ≤, ° and the en dash that Helvetica lacks."""
+    import matplotlib
+    from reportlab.lib.fonts import addMapping
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    if "Body" in pdfmetrics.getRegisteredFontNames():
+        return
+    d = pathlib.Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    for name, f in [("Body", "DejaVuSans.ttf"), ("Body-Bold", "DejaVuSans-Bold.ttf"),
+                    ("Body-Italic", "DejaVuSans-Oblique.ttf"), ("Body-BoldItalic", "DejaVuSans-BoldOblique.ttf")]:
+        pdfmetrics.registerFont(TTFont(name, str(d / f)))
+    addMapping("Body", 0, 0, "Body")
+    addMapping("Body", 1, 0, "Body-Bold")
+    addMapping("Body", 0, 1, "Body-Italic")
+    addMapping("Body", 1, 1, "Body-BoldItalic")
+
+
 def build_pdf(T, meta, figs, path):
     from reportlab.lib import colors as rc
-    from reportlab.lib.enums import TA_LEFT
+    from reportlab.lib.enums import TA_CENTER
     from reportlab.lib.pagesizes import letter
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
-    from reportlab.platypus import (Image, KeepTogether, ListFlowable, ListItem, PageBreak, Paragraph,
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import (CondPageBreak, Image, KeepTogether, ListFlowable, ListItem, Paragraph,
                                     SimpleDocTemplate, Spacer, Table, TableStyle)
-    ss = getSampleStyleSheet()
-    body = ParagraphStyle("b", parent=ss["BodyText"], fontName="Helvetica", fontSize=9.5, leading=13, alignment=TA_LEFT)
-    small = ParagraphStyle("s", parent=body, fontSize=8, leading=10, textColor=rc.HexColor("#5c5b56"))
-    h1 = ParagraphStyle("h1", parent=ss["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_LEFT)
-    h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontName="Helvetica-Bold", fontSize=12.5, spaceBefore=10)
-    h3 = ParagraphStyle("h3", parent=ss["Heading3"], fontName="Helvetica-Bold", fontSize=10, spaceBefore=6)
-    e = html.escape
-    W = letter[0] - 1.4 * inch
+    _fonts()
+    navy, grey = rc.HexColor("#1f3a5f"), rc.HexColor("#5c5b56")
+    body = ParagraphStyle("b", fontName="Body", fontSize=9.2, leading=13.4, spaceAfter=6, textColor=rc.HexColor("#1b1b19"))
+    st = {
+        "kicker": ParagraphStyle("k", parent=body, fontSize=8.8, textColor=grey, spaceAfter=2),
+        "title": ParagraphStyle("t", parent=body, fontName="Body-Bold", fontSize=22, leading=27, textColor=navy,
+                                spaceAfter=6),
+        "subtitle": ParagraphStyle("st", parent=body, fontSize=12, leading=16, textColor=grey, spaceAfter=6),
+        "meta": ParagraphStyle("m", parent=body, fontSize=7.8, leading=10.5, textColor=grey, spaceAfter=10),
+        "h2": ParagraphStyle("h2", parent=body, fontName="Body-Bold", fontSize=14, leading=18, textColor=navy,
+                             spaceBefore=12, spaceAfter=6),
+        "h3": ParagraphStyle("h3", parent=body, fontName="Body-Bold", fontSize=11, leading=14, textColor=navy,
+                             spaceBefore=8, spaceAfter=4),
+        "h4": ParagraphStyle("h4", parent=body, fontName="Body-Bold", fontSize=9.6, leading=12, textColor=navy,
+                             spaceBefore=6, spaceAfter=2),
+        "p": body,
+        "note": ParagraphStyle("n", parent=body, fontName="Body-Italic", fontSize=7.8, leading=10.5, textColor=grey),
+    }
+    cap = ParagraphStyle("cap", parent=st["note"], spaceBefore=3, spaceAfter=10)
+    cell = ParagraphStyle("c", parent=body, fontSize=7.4, leading=9.2, spaceAfter=0)
+    hcell = ParagraphStyle("hc", parent=cell, fontName="Body-Bold")
+    W = letter[0] - 1.7 * inch
+    foot_text = report.footer_text(meta)
 
     def foot(c, d):
         c.saveState()
-        c.setFont("Helvetica", 7.5)
-        c.setFillColor(rc.HexColor("#5c5b56"))
-        c.drawString(0.7 * inch, 0.45 * inch, f"{meta['contest']} · RBN comparison · {SITE}")
-        c.drawRightString(letter[0] - 0.7 * inch, 0.45 * inch, f"Page {d.page}")
+        c.setFont("Body", 7.3)
+        c.setFillColor(grey)
+        c.drawCentredString(letter[0] / 2, 0.5 * inch, f"{foot_text} · {SITE} · page {d.page}")
         c.restoreState()
 
-    doc = SimpleDocTemplate(str(path), pagesize=letter, leftMargin=0.7 * inch, rightMargin=0.7 * inch,
-                            topMargin=0.6 * inch, bottomMargin=0.7 * inch, title=f"{meta['contest']}: RBN comparison",
-                            author=SITE)
-    s = [Paragraph(e(meta["contest"]), h1),
-         Paragraph(e(f"Reverse Beacon Network comparison of {', '.join(meta['calls'])} · {meta['start'][:16]} to "
-                     f"{meta['end'][:16]} UTC · reference station {meta['reference']}"), small), Spacer(1, 8),
-         Paragraph("Findings", h2),
-         ListFlowable([ListItem(Paragraph(e(f), body), leftIndent=10) for f in narrative.findings(T, meta)],
-                      bulletType="bullet", start="•", leftIndent=12)]
-    for name, title, flt in REPORT_TABLES[:2]:
-        s += _pdf_table(T, name, title, flt, h3, small, W, rc, Paragraph, Table, TableStyle, KeepTogether, e)
-    for name, (b, cap) in figs.items():
-        from reportlab.lib.utils import ImageReader
-        ir = ImageReader(io.BytesIO(b))
-        iw, ih = ir.getSize()
-        w = min(W, iw * 0.5)
-        h = w * ih / iw
-        if h > 8.3 * inch:
-            h, w = 8.3 * inch, 8.3 * inch * iw / ih
-        s.append(KeepTogether([Image(io.BytesIO(b), width=w, height=h), Paragraph(e(cap), small), Spacer(1, 10)]))
-    s.append(PageBreak())
-    s.append(Paragraph("Tables", h2))
-    for name, title, flt in REPORT_TABLES[2:]:
-        s += _pdf_table(T, name, title, flt, h3, small, W, rc, Paragraph, Table, TableStyle, KeepTogether, e)
-    s.append(Paragraph("Method", h2))
-    s += [Paragraph(f"<b>{e(k)}.</b> {e(v)}", body) for k, v in README]
-    s.append(Paragraph("Caveats", h2))
-    s.append(ListFlowable([ListItem(Paragraph(e(c), body), leftIndent=10) for c in narrative.caveats(T, meta)],
-                          bulletType="bullet", start="•", leftIndent=12))
-    s.append(Spacer(1, 10))
-    s.append(Paragraph(e(f"Generated {dt.datetime.now(dt.UTC).replace(tzinfo=None):%Y-%m-%d %H:%M} UTC. Data: Reverse Beacon Network "
-                         "(reversebeacon.net). Every table is in the Excel and CSV downloads."), small))
-    doc.build(s, onFirstPage=foot, onLaterPages=foot)
+    doc = SimpleDocTemplate(str(path), pagesize=letter, leftMargin=0.85 * inch, rightMargin=0.85 * inch,
+                            topMargin=0.75 * inch, bottomMargin=0.8 * inch, author=SITE,
+                            title=f"{meta['contest']}: RBN comparison")
+    story, fig_no, pending = [], 0, []
 
+    def emit(*flow):
+        """Headings are held back and kept on the same page as the block that follows them."""
+        nonlocal pending
+        if pending:
+            story.append(KeepTogether(pending + [flow[0]]))
+            story.extend(flow[1:])
+            pending = []
+        else:
+            story.extend(flow)
 
-def _pdf_table(T, name, title, flt, h3, small, W, rc, Paragraph, Table, TableStyle, KeepTogether, e):
-    df = report_table(T, name, flt)
-    if df is None:
-        return []
-    df = df.head(40)
-    cols = list(df.columns)
-    hdr = [Paragraph(f"<b>{e(str(c).replace('_', ' '))}</b>", small) for c in cols]
-    data = [hdr] + [[Paragraph(e(_fmt(v)), small) for v in r] for r in df.itertuples(index=False)]
-    tb = Table(data, repeatRows=1, colWidths=[W / len(cols)] * len(cols))
-    tb.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), rc.HexColor("#f3f2ee")),
-                            ("LINEBELOW", (0, 0), (-1, -1), 0.3, rc.HexColor("#e3e2dc")),
-                            ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
-    return [Paragraph(e(title), h3), tb]
+    blocks = report.build(T, meta, figs)
+    for i, b in enumerate(blocks):
+        k = b[0]
+        if k in ("h2", "h3", "h4"):
+            if not pending:
+                story.append(CondPageBreak({"h2": 1.6, "h3": 1.2, "h4": 0.9}[k] * inch))
+            pending.append(Paragraph(b[1], st[k]))
+        elif k in st:
+            emit(Paragraph(b[1], st[k]))
+        elif k == "bullets":
+            emit(ListFlowable([ListItem(Paragraph(x, ParagraphStyle("li", parent=body, spaceAfter=2)),
+                                                leftIndent=14) for x in b[1]],
+                                      bulletType="bullet", start="•", leftIndent=14, bulletFontName="Body",
+                                      bulletFontSize=8,
+                                      spaceAfter=6))
+        elif k == "table":
+            _, hdr, rows, widths = b
+            widths = widths or [1] * len(hdr)
+            cw = [W * w / sum(widths) for w in widths]
+            data = [[Paragraph(h, hcell) for h in hdr]] + [[Paragraph(str(c), cell) for c in r] for r in rows]
+            tb = Table(data, colWidths=cw, repeatRows=1)
+            tb.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), rc.HexColor("#e8eef8")),
+                ("GRID", (0, 0), (-1, -1), 0.5, rc.HexColor("#3d3c38")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]))
+            emit(tb, Spacer(1, 8))
+        elif k == "fig" and b[1] in figs:
+            fig_no += 1
+            png = figs[b[1]][0]
+            iw, ih = ImageReader(io.BytesIO(png)).getSize()
+            w = W
+            h = w * ih / iw
+            if h > 6.6 * inch:
+                h, w = 6.6 * inch, 6.6 * inch * iw / ih
+            emit(KeepTogether([Image(io.BytesIO(png), width=w, height=h),
+                               Paragraph(f"Figure {fig_no}. {b[2]}", cap)]))
+    doc.build(story, onFirstPage=foot, onLaterPages=foot)
 
 
 # ------------------------------------------------------------------ all

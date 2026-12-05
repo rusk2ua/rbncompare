@@ -25,8 +25,8 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - a position: a grid square for contests whose exchange is a grid (Stew Perry), otherwise a state/province or ARRL/RAC section, as the calendar says for that contest.
 - **Cabrillo logs (optional).** A log fills in the call, category and position. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. Logs are private and are deleted along with the job's outputs.
 - **Outputs:**
-  - PDF report;
-  - self-contained HTML page;
+  - PDF report, written in the layout of the CQWW CW 2026 study (short version, stations, screening, conditions, CQ time, signal by band and region, reach, takeaways, caveats, appendices);
+  - the same report as a self-contained HTML page;
   - Excel workbook (every table);
   - CSV tables (zip);
   - one-page infographic PNG.
@@ -55,7 +55,8 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
 - `backend/app/`: the Python code.
   - `ingest.py`: RBN zip to Parquet.
   - `analysis.py`: the comparison.
-  - `charts.py`, `outputs.py` and `narrative.py`: the reports.
+  - `report.py`: the written report (sections, narrative, tables, figures).
+  - `charts.py`, `outputs.py` and `narrative.py`: the charts, the output files, and the short findings for the infographic.
   - `api.py`: the HTTP routes.
   - `worker.py`: background jobs.
   - `usage.py`: anonymous usage records and the `/stats/` data.

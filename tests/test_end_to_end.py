@@ -94,3 +94,46 @@ def test_job_feeds_the_stats(tmp_path, monkeypatch):
     assert an[-1]["spots"] > 1000 and an[-1]["paths"] and an[-1]["bands"]
     bg = usage.build_background({"d": {"events": an}})
     assert bg["comparisons"] == len(an) and len(bg["paths"]) > 50
+
+
+def _run(stations):
+    import analysis
+    import rbndata
+    c = contests.get("cqww-cw-2026")
+    calls = [s["call"] for s in stations]
+    return analysis.run(c, stations, rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c),
+                        rbndata.skimmers(c), rbndata.geomag(c)[0], rbndata.variants(c, calls))
+
+
+def _st(call, typ, lat=None, lon=None, band=None):
+    return {"call": call, "category": {"type": typ, "band": band}, "lat": lat, "lon": lon, "position": "", "log": None}
+
+
+def test_written_report_follows_the_study_layout(tmp_path):
+    """The PDF/HTML report has the CQWW study's sections, numbered figures, and no unfilled values."""
+    import charts
+    import outputs
+    import report
+    r = _run([_st("N2IC", "soab", 34.4, -106.1), _st("ND7K", "ms", 34.2, -111.6), _st("K6LL", "sosb", 34.2, -111.6),
+              _st("K1DG", "sosb", 43.7, -71.6)])
+    figs = charts.all_charts(r["tables"], r["meta"])
+    blocks = report.build(r["tables"], r["meta"], figs)
+    heads = [b[1] for b in blocks if b[0] == "h2"]
+    assert heads[:9] == ["The short version", "1. The stations", "2. How the RBN sees a contest station",
+                         "3. Radio conditions", "4. When and where each station called CQ",
+                         "5. Signal strength, matched skimmer by skimmer", "6. Reach: who heard whom",
+                         "7. What each station can take away", "8. Caveats and confidence"]
+    text = json.dumps([b[1:] for b in blocks], default=str)
+    assert "nan" not in text.replace("nant", "") and "None" not in text
+    assert "K6LL had the loudest 15m signal." in text
+    assert "N2IC: two radios, two bands" in text
+    assert {"margin", "eu_opening", "cq_hours"} <= {b[1] for b in blocks if b[0] == "fig"}
+    out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
+    assert out["pdf"].stat().st_size > 200_000 and "Figure 9." in out["html"].read_text()
+
+
+def test_written_report_one_station_and_unheard(tmp_path):
+    import outputs
+    r = _run([_st("K1DG", "sosb", 43.7, -71.6), _st("K2XYZ", "soab")])
+    out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
+    assert "K2XYZ" in out["html"].read_text() and out["pdf"].stat().st_size > 50_000

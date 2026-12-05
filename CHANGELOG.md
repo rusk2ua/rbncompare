@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.05 (report)
+
+- The PDF and HTML reports are now a written report in the layout of the CQWW CW 2026 RBN study: a short version with the headline results, the stations, how the RBN sees a contest station and how spots were screened, radio conditions, when and where each station called CQ (with a paragraph per station), signal strength by band and receive region with direct-pair tables, reach, what each station can take away, caveats, and appendices. Every sentence is generated from the tables.
+- New charts: CQ hours by band, the headline band's hour-by-hour margin, the European opening on that band, and reach by distance per band. The conditions chart now shows Kp as bars above coloured band lines.
+- Figures are numbered; the PDF uses DejaVu Sans so −, ±, ≤ and ° print correctly.
+
 ## 2026.12.05 (stats)
 
 - Public usage page at `/stats/`, in the same design as the 10 GHz analyzer's: visits, comparisons, users, contests, bands, skimmer regions, outputs, run times, and a map of station-to-skimmer paths. Rebuilt hourly and after each deploy.

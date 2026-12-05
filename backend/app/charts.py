@@ -157,27 +157,165 @@ def reach(T, meta):
     return png(fig)
 
 
+ZONES = ["<1000 km", "1000–3000 km", "3000–6000 km", "6000–9000 km", ">9000 km"]
+
+
+def shared_bands(T, meta, n=2):
+    """Bands ordered by how many stations were heard on them, then by spots (the bands worth a panel)."""
+    k = T["spots_kept"]
+    if k.empty:
+        return []
+    g = k.groupby("band", observed=True).agg(st=("call", "nunique"), n=("call", "size"))
+    g = g[g.n > 0].sort_values(["st", "n"], ascending=False)
+    return [b for b in g.index if b in meta["bands"]][:n]
+
+
 def distance(T, meta):
     s = T["spots_kept"]
     s = s[s.zone.notna()]
     if s.empty:
         return None
     sty = style(meta["calls"])
-    z = s.groupby(["call", "zone"], observed=True).skimmer.nunique().unstack(fill_value=0)
-    zones = [c for c in ["<1000 km", "1000–3000 km", "3000–6000 km", "6000–9000 km", ">9000 km"] if c in z.columns]
-    calls = [c for c in meta["heard"] if c in z.index]
-    fig, ax = plt.subplots(figsize=(7.4, 2.7))
+    bands = shared_bands(T, meta, 2)
+    fig, axes = plt.subplots(1, len(bands), figsize=(7.4, 2.9), sharey=True, squeeze=False, layout="constrained")
+    for ax, band in zip(axes[0], bands):
+        d = s[s.band == band]
+        z = d.groupby(["call", "zone"], observed=True).skimmer.nunique().unstack(fill_value=0)
+        zones = [c for c in ZONES if c in z.columns]
+        calls = [c for c in meta["heard"] if c in z.index]
+        w = 0.8 / max(1, len(calls))
+        for i, c in enumerate(calls):
+            x = np.arange(len(zones)) + (i - (len(calls) - 1) / 2) * w
+            ax.bar(x, z.loc[c, zones].values, width=w * 0.92, color=sty[c][0], label=c)
+        ax.set_xticks(range(len(zones)))
+        ax.set_xticklabels([zz.replace(" km", "") for zz in zones], fontsize=7.5)
+        ax.set_xlabel("skimmer distance from station, km", color=MUTED)
+        ax.grid(axis="x", visible=False)
+        ax.set_title(band, fontsize=9.5)
+        ax.legend(fontsize=7.5, loc="upper left")
+    axes[0][0].set_ylabel("distinct skimmers (whole contest)", color=MUTED)
+    fig.suptitle("Reach by distance: how many different skimmers heard each station", x=0.01, ha="left",
+                 fontweight="bold", fontsize=10.5)
+    return png(fig)
+
+
+def cq_hours(T, meta):
+    a = T["active_minutes_by_band"]
+    if a.empty:
+        return None
+    sty = style(meta["calls"])
+    bands = [b for b in meta["bands"] if b in a.columns and a[b].sum() > 0]
+    calls = [c for c in meta["heard"] if c in set(a.call)]
+    a = a.set_index("call")
+    fig, ax = plt.subplots(figsize=(7.4, 3.0))
     w = 0.8 / max(1, len(calls))
     for i, c in enumerate(calls):
-        x = np.arange(len(zones)) + (i - (len(calls) - 1) / 2) * w
-        ax.bar(x, z.loc[c, zones].values, width=w * 0.92, color=sty[c][0], label=c)
-    ax.set_xticks(range(len(zones)))
-    ax.set_xticklabels(zones)
+        x = np.arange(len(bands)) + (i - (len(calls) - 1) / 2) * w
+        h = a.loc[c, bands].values / 60
+        ax.bar(x, h, width=w * 0.92, color=sty[c][0], label=f"{c} ({a.loc[c, 'total_active_h']:.1f} h total)")
+        for xx, hh in zip(x, h):
+            if hh >= 0.5:
+                ax.text(xx, hh, f"{hh:.0f}", ha="center", va="bottom", fontsize=6.5, color=MUTED)
+    ax.set_xticks(range(len(bands)))
+    ax.set_xticklabels(bands)
     ax.grid(axis="x", visible=False)
-    ax.set_ylabel("distinct skimmers", color=MUTED)
-    ax.legend(ncol=min(5, len(calls)), fontsize=8)
-    ax.set_title("Reach by distance from the station (all bands)")
+    ax.set_ylabel("hours with RBN spots", color=MUTED)
+    ax.legend(ncol=2, fontsize=7.5, loc="upper left")
+    ax.set_title("CQ time by band: hours containing at least one RBN spot (5-minute bins)")
     return png(fig)
+
+
+def headline_band(T, meta):
+    """The band with the most stations in the matched model (ties: most spots used)."""
+    fe = T["fixed_effects_snr"]
+    fe = fe[fe.rx_region == "all"]
+    if fe.empty:
+        return None
+    g = fe.groupby("band").agg(n=("station", "size"), used=("spots_used", "max")).sort_values(["n", "used"],
+                                                                                            ascending=False)
+    return g.index[0]
+
+
+def band_leader(T, band):
+    fe = T["fixed_effects_snr"]
+    d = fe[(fe.rx_region == "all") & (fe.band == band)]
+    eff = {d.vs.iloc[0]: 0.0, **dict(zip(d.station, d.db))}
+    return max(eff, key=eff.get), eff
+
+
+def hourly_margin(T, meta, min_pairs=8):
+    """Median paired difference, leader minus each other station, per hour on the headline band."""
+    band = headline_band(T, meta)
+    if band is None:
+        return None, None
+    lead, _ = band_leader(T, band)
+    p = T["paired_snr"]
+    p = p[p.band == band]
+    out = {}
+    for pair, d in p.groupby("pair"):
+        a, b = pair.split(" vs ")
+        if lead not in (a, b):
+            continue
+        other = b if a == lead else a
+        diff = d.d_db if a == lead else -d.d_db
+        h = pd.DataFrame({"hour": d.date.dt.floor("h"), "d": diff}).groupby("hour").d.agg(["median", "size"])
+        out[other] = h[h["size"] >= min_pairs]["median"]
+    return (band, lead), out
+
+
+def margin_chart(T, meta):
+    key, series = hourly_margin(T, meta)
+    if not key or not any(len(v) for v in series.values()):
+        return None
+    band, lead = key
+    sty = style(meta["calls"])
+    fig, ax = plt.subplots(figsize=(7.4, 2.9))
+    hours = pd.date_range(pd.Timestamp(meta["start"]).floor("h"), pd.Timestamp(meta["end"]), freq="h",
+                          inclusive="left")
+    for other in [c for c in meta["calls"] if c in series]:
+        d = series[other].reindex(hours)
+        ax.plot(d.index, d.values, color=sty[other][0], marker=sty[other][1], ms=3.5, lw=1.5,
+                label=f"{lead} vs {other}")
+    ax.axhline(0, color="#8a8984", lw=1)
+    _hours(ax)
+    ax.set_xlim(hours[0], pd.Timestamp(meta["end"]))
+    ax.set_ylabel(f"median paired dB ({lead} minus other)", color=MUTED)
+    ax.legend(ncol=4, fontsize=7.5, loc="upper left")
+    ax.set_title(f"{band}: {lead}'s margin over each station, hour by hour (same skimmer, within 10 min)")
+    return png(fig)
+
+
+def eu_opening(T, meta):
+    band = headline_band(T, meta)
+    h = T.get("hourly_eu_share")
+    if band is None or h is None or h.empty:
+        return None
+    h = h[h.band == band]
+    if h.eu_skimmers.sum() == 0:
+        return None
+    sty = style(meta["calls"])
+    act = h[h.eu_skimmers > 0].hour
+    lo, hi = act.min() - pd.Timedelta(hours=2), act.max() + pd.Timedelta(hours=2)
+    fig, axes = plt.subplots(2, 1, figsize=(7.4, 4.4), sharex=True)
+    for c in [c for c in meta["calls"] if c in set(h.call)]:
+        d = h[h.call == c].set_index("hour").sort_index()
+        d = d.reindex(pd.date_range(d.index.min(), d.index.max(), freq="h"))   # gaps break the line
+        axes[0].plot(d.index, d.eu_skimmers, color=sty[c][0], lw=1.6, label=c)
+        axes[1].plot(d.index, d.eu_share_pct, color=sty[c][0], lw=1.6)
+    axes[0].set_title(f"{band}: distinct European skimmers per hour")
+    axes[0].set_ylabel("EU skimmers", color=MUTED)
+    axes[0].legend(ncol=5, fontsize=7.5, loc="upper right")
+    axes[1].set_title(f"{band}: the same, as a share of all European skimmers reporting on {band} that hour")
+    axes[1].set_ylabel("% of EU skimmers", color=MUTED)
+    for ax in axes:
+        ax.set_ylim(bottom=0)
+    _hours(axes[1])
+    axes[1].set_xlim(max(lo, pd.Timestamp(meta["start"])), min(hi, pd.Timestamp(meta["end"])))
+    return png(fig)
+
+
+BAND_COLORS = {"160m": "#6f6e69", "80m": "#8c6d31", "40m": "#c0508a", "20m": "#2f8f4e", "15m": "#5a5fc8",
+               "10m": "#d0453a"}
 
 
 def conditions(T, meta):
@@ -187,28 +325,39 @@ def conditions(T, meta):
     bands = [b for b in meta["bands"] if b in set(c.band)]
     gm = T.get("geomagnetic")
     has_kp = gm is not None and len(gm)
-    fig, axes = plt.subplots(2 if has_kp else 1, 1, figsize=(7.4, 3.6 if has_kp else 2.6), sharex=True,
-                             gridspec_kw={"height_ratios": [3, 1]} if has_kp else None, squeeze=False)
-    ax = axes[0, 0]
-    greys = ["#1b1b19", "#3d3c38", "#5c5b56", "#7c7b75", "#9d9c96", "#bdbcb6"]
-    ls = ["-", "--", "-.", ":", "-", "--"]
-    for i, b in enumerate(bands):
+    fig, axes = plt.subplots(2 if has_kp else 1, 1, figsize=(7.4, 4.6 if has_kp else 3.0), sharex=True,
+                             gridspec_kw={"height_ratios": [1, 2.2]} if has_kp else None, squeeze=False)
+    ax = axes[-1, 0]
+    for b in bands:
         d = c[c.band == b].sort_values("hour")
-        ax.plot(d.hour, d.na_calls_heard_in_eu, color=greys[i % 6], ls=ls[i % 6], lw=1.4, label=b)
-    ax.set_ylabel("NA calls heard in EU", color=MUTED)
-    ax.legend(fontsize=7.5, loc="upper left", bbox_to_anchor=(1.0, 1.0))
-    ax.set_title("Contest-wide conditions: distinct North American CQing calls heard by European skimmers")
+        col = BAND_COLORS.get(b, MUTED)
+        ax.plot(d.hour, d.na_calls_heard_in_eu, color=col, lw=1.5)
+        if len(d) and d.na_calls_heard_in_eu.max() > 0:
+            pk = d.loc[d.na_calls_heard_in_eu.idxmax()]
+            ax.annotate(b, (pk.hour, pk.na_calls_heard_in_eu), xytext=(0, 3), textcoords="offset points",
+                        ha="center", fontsize=7.5, fontweight="bold", color=INK)
+    ax.set_ylabel("NA calls CQing heard in EU", color=MUTED)
+    ax.set_title("Contest-wide: distinct North American calls spotted calling CQ by European skimmers, per hour",
+                 fontsize=9)
     ax.set_ylim(bottom=0)
     if has_kp:
-        k = axes[1, 0]
-        g = gm[(gm.start >= pd.Timestamp(meta["start"]) - pd.Timedelta(hours=3)) & (gm.start < pd.Timestamp(meta["end"]))]
-        if len(g):
-            g = pd.concat([g, g.tail(1).assign(start=g.start.iloc[-1] + pd.Timedelta(hours=3))])
-        k.step(g.start, g.kp, where="post", color="#5c5b56", lw=1.5)
+        k = axes[0, 0]
+        g = gm[(gm.start >= pd.Timestamp(meta["start"])) & (gm.start < pd.Timestamp(meta["end"]))]
+        k.bar(g.start + pd.Timedelta(hours=1.5), g.kp, width=pd.Timedelta(hours=2.8), color="#a9a8a2")
+        for _, r in g.iterrows():
+            k.text(r.start + pd.Timedelta(hours=1.5), r.kp + 0.1, f"{r.kp:.1f}", ha="center", va="bottom",
+                   fontsize=6.5, color=MUTED)
         k.set_ylabel("Kp", color=MUTED)
-        k.set_ylim(0, max(5, float(g.kp.max()) + 1) if len(g) else 5)
+        k.set_ylim(0, max(6, float(g.kp.max()) + 1.5) if len(g) else 6)
+        k.grid(axis="x", visible=False)
+        k.set_title("Planetary Kp (GFZ Potsdam, 3-hourly)", fontsize=9)
+    for a_ in axes[:, 0]:
+        for d in pd.date_range(pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"]), freq="D")[1:-1]:
+            a_.axvline(d, color="#8a8984", lw=0.8, ls=":")
     _hours(axes[-1, 0])
     axes[-1, 0].set_xlim(pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"]))
+    fig.suptitle("Conditions: geomagnetic activity and the North America to Europe path", x=0.01, ha="left",
+                 fontweight="bold", fontsize=10.5)
     return png(fig)
 
 
@@ -219,10 +368,18 @@ def all_charts(T, meta):
                                          "station at the same skimmers, controlling for skimmer and 2-hour block."),
         ("fixed_effects_regions", fixed_effects_regions, "The same model fitted separately for each receiving "
                                                          "region (shown where both stations had at least 30 spots)."),
+        ("cq_hours", cq_hours, "Hours containing at least one spot, by band (5-minute bins). A station "
+                               "alternating CQs on two bands counts on both."),
+        ("margin", margin_chart, "The headline band: the loudest station minus each other station at the same "
+                                 "skimmer within 10 minutes, median per hour (hours with at least 8 pairs). "
+                                 "Positive means the loudest station was louder."),
+        ("eu_opening", eu_opening, "The headline band to Europe. Top: distinct European skimmers per hour. "
+                                   "Bottom: as a share of all European skimmers reporting on that band that hour."),
         ("timeline", timeline, "Band segments: stretches of spots on one band with no gap over 15 minutes. "
                                "Gaps are times not heard calling CQ (off, or searching and pouncing)."),
         ("reach", reach, "Distinct skimmers that heard each station each hour."),
-        ("distance", distance, "Distinct skimmers by great-circle distance from the station's entered position."),
+        ("distance", distance, "Distinct skimmers over the whole contest by great-circle distance from the station's entered "
+                               "position, for the two bands most stations used."),
         ("conditions", conditions, "Band openings for the whole contest, from all CQ spots (not just these "
                                    "stations). Kp from GFZ Potsdam when available."),
     ]:

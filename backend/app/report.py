@@ -1,0 +1,718 @@
+"""The written report: sections, narrative, tables and figures, built from the analysis tables.
+
+The structure follows the CQWW CW 2026 RBN study (short version; stations; method and screening; conditions; CQ time;
+signal strength by band and region; reach; per-station takeaways; caveats; appendices). Every sentence is generated
+from a number in the tables, so the wording is plain and the claims are only the ones the data supports.
+
+build(T, meta, figs) returns a list of blocks that outputs.py renders to PDF and HTML:
+  ("kicker"|"title"|"subtitle"|"meta"|"h2"|"h3"|"h4"|"p"|"note", text)   text may contain <b>...</b>
+  ("bullets", [text, ...])
+  ("table", header, rows, widths)    widths: relative column widths, or None
+  ("fig", key, caption)              key into figs; numbered when rendered
+"""
+import datetime as dt
+import html
+
+import numpy as np
+import pandas as pd
+
+import charts
+import narrative
+
+REGION_NAMES = narrative.REGION_NAMES
+REGION_COLS = ["EU", "JA", "SA", "NA-E", "NA-W"]
+DX_REGIONS = ["EU", "JA", "SA"]
+
+
+def e(x):
+    return html.escape(str(x), quote=False)
+
+
+def hz(ts):
+    return pd.Timestamp(ts).strftime("%H%MZ")
+
+
+def day(ts):
+    return pd.Timestamp(ts).strftime("%A")
+
+
+def n(x):
+    return f"{int(round(x)):,}"
+
+
+def db(x, se=None):
+    s = f"{x:+.1f}".replace("-", "−")
+    return s + (f" ± {1.96 * se:.1f}" if se is not None else "") + " dB"
+
+
+def plural(k, word):
+    return f"{k} {word}{'' if k == 1 else 's'}"
+
+
+def joinand(xs):
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def cat_type(label):
+    label = (label or "").lower()
+    if label.startswith("single op, single band"):
+        return "sosb"
+    if label.startswith("single op"):
+        return "soab"
+    if label.startswith("multi-single"):
+        return "ms"
+    if label.startswith("multi"):
+        return "multi"
+    return "other"
+
+
+class Ctx:
+    def __init__(self, T, meta):
+        self.T, self.meta = T, meta
+        self.calls = [c for c in meta["calls"] if c in meta["heard"]]
+        st = T["stations"].set_index("call")
+        self.cat = {c: cat_type(st.loc[c, "category"]) for c in st.index}
+        self.catlabel = {c: st.loc[c, "category"] for c in st.index}
+        self.haslog = {c: bool(st.loc[c, "log"]) for c in st.index}
+        fe = T["fixed_effects_snr"]
+        self.fe = fe
+        self.fe_all = fe[fe.rx_region == "all"]
+        self.start, self.end = pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"])
+        self.hours = (self.end - self.start).total_seconds() / 3600
+        self.ref = meta["reference"]
+
+    def effects(self, band, region="all"):
+        """{station: (db, se)} on a band, reference 0, from the matched model."""
+        d = self.fe[(self.fe.band == band) & (self.fe.rx_region == region)]
+        if d.empty:
+            return None, {}
+        vs = d.vs.iloc[0]
+        out = {vs: (0.0, 0.0)}
+        out.update({r.station: (float(r.db), float(r.se_db)) for _, r in d.iterrows()})
+        return vs, out
+
+    def shared_bands(self):
+        """Bands in the matched model, most stations first, then most spots used."""
+        if self.fe_all.empty:
+            return []
+        g = self.fe_all.groupby("band").agg(k=("station", "size"), used=("spots_used", "max"))
+        return list(g.sort_values(["k", "used"], ascending=False).index)
+
+
+# ------------------------------------------------------------------ helpers for sentences
+def compare(a, b, d, se):
+    """'A was 2.1 dB louder than B' / 'A and B were even' (inside 2 standard errors or under 0.5 dB)."""
+    if abs(d) < max(0.5, 2 * se):
+        return f"{a} and {b} were even ({db(d)})"
+    return f"{a} was {abs(d):.1f} dB {'louder' if d > 0 else 'quieter'} than {b}"
+
+
+def regional_list(ctx, band, station):
+    """'+1.1 dB in Europe, +1.0 dB in Japan' for station vs the band reference."""
+    parts = []
+    for r in REGION_COLS:
+        vs, eff = ctx.effects(band, r)
+        if station in eff and station != vs:
+            parts.append(f"{db(eff[station][0])} in {REGION_NAMES[r]}")
+    return parts
+
+
+def pairs_by_region(T, a, b, band):
+    """Median paired difference a minus b, by region: {region: (median, pairs, skimmers)}."""
+    p = T["paired_snr_by_region"]
+    out = {}
+    for _, r in p[p.band == band].iterrows():
+        if (r.a, r.b) == (a, b):
+            out[r.region] = (float(r.median_db), int(r.pairs), int(r.skimmers))
+        elif (r.a, r.b) == (b, a):
+            out[r.region] = (-float(r.median_db), int(r.pairs), int(r.skimmers))
+    return out
+
+
+def pairs_overall(T, a, b, band):
+    p = T["paired_snr_summary"]
+    for _, r in p[p.band == band].iterrows():
+        if (r.a, r.b) == (a, b):
+            return float(r.median_db), int(r.pairs), int(r.skimmers)
+        if (r.a, r.b) == (b, a):
+            return -float(r.median_db), int(r.pairs), int(r.skimmers)
+    return None
+
+
+def eu_peak(T, call, band=None):
+    h = T["hourly_reach"]
+    h = h[h.call == call]
+    if band:
+        h = h[h.band == band]
+    if h.empty or h.eu_skimmers.max() == 0:
+        return None
+    return h.loc[h.eu_skimmers.idxmax()]
+
+
+# ------------------------------------------------------------------ sections
+def header(ctx):
+    m = ctx.meta
+    last = ctx.end - pd.Timedelta(minutes=1)
+    when = (f"{ctx.start.day}–{last.day} {last:%B %Y}" if ctx.start.month == last.month
+            else f"{ctx.start:%-d %B} – {last:%-d %B %Y}")
+    logs = [c for c in ctx.calls if ctx.haslog.get(c)]
+    src = ("RBN data only (no logs)" if not logs else
+           f"RBN data, with Cabrillo logs for {joinand(logs)}")
+    total = int(len(ctx.T["spots_kept"]))
+    return [
+        ("kicker", f"{m['contest']}" + ("" if m["mode"].lower() in m["contest"].lower() else f" · {m['mode']}") +
+                   f" · {when}"),
+        ("title", f"RBN comparison: {joinand(m['calls'])}"),
+        ("subtitle", f"What the Reverse Beacon Network shows about how the skimmers heard each station, "
+                     f"with {ctx.ref} as the reference"),
+        ("meta", f"Contest period {hz(ctx.start)} {ctx.start:%-d %B} to {hz(last)} {last:%-d %B %Y} · {src} · "
+                 f"{n(total)} validated spots · generated {dt.datetime.now(dt.UTC):%-d %B %Y}"),
+    ]
+
+
+def short_version(ctx):
+    T = ctx.T
+    k = T["spots_kept"]
+    out = [("h2", "The short version")]
+    logs = [c for c in ctx.calls if ctx.haslog.get(c)]
+    out.append(("p", f"{plural(len(ctx.calls), 'station')}, {ctx.hours:.0f} hours, and {n(len(k))} automatic signal "
+                     f"reports from {n(k.skimmer.nunique())} skimmers worldwide. Stations are compared only where the "
+                     f"same skimmer heard them on the same band at nearly the same time, so differences in skimmers, "
+                     f"propagation and time of day cancel out. " +
+                     ("No logs were used, so this shows how loud each station was and when it was calling CQ, not how "
+                      "many contacts it made." if not logs else
+                      f"Logs were supplied for {joinand(logs)}; their spots were checked against the QSOs.")))
+    bullets = []
+    # loudest per shared band (up to three bands)
+    for band in ctx.shared_bands()[:3]:
+        vs, eff = ctx.effects(band)
+        if len(eff) < 2:
+            continue
+        order = sorted(eff, key=lambda s: -eff[s][0])
+        top, second = order[0], order[1]
+        margin = eff[top][0] - eff[second][0]
+        se = max(eff[top][1], eff[second][1])
+        if margin < max(0.5, 2 * se):
+            lead = f"{band}: {top} and {second} were close."
+        else:
+            lead = f"{top} had the loudest {band} signal."
+        detail = [compare(s, vs, eff[s][0], eff[s][1]) for s in order if s != vs]
+        text = f"<b>{e(lead)}</b> At the same skimmers on {band}, " + "; ".join(e(x) for x in detail) + "."
+        if top != vs:
+            reg = regional_list(ctx, band, top)
+            if reg:
+                text += f" By where the skimmer was, {e(top)} against {e(vs)}: " + e(", ".join(reg)) + "."
+        bullets.append(text)
+    # reach
+    tot = T["station_totals"].dropna(subset=["spots"]).set_index("call")
+    if len(tot) >= 2:
+        top = tot.skimmers.idxmax()
+        eu = tot.eu_skimmers.idxmax()
+        text = (f"<b>{e(top)} was heard by the most skimmers</b> ({n(tot.loc[top, 'skimmers'])}, against " +
+                e(", ".join(f"{c} {n(tot.loc[c, 'skimmers'])}" for c in tot.index if c != top)) + ").")
+        pk = {c: eu_peak(T, c) for c in tot.index}
+        pk = {c: v for c, v in pk.items() if v is not None}
+        if pk:
+            best = max(pk, key=lambda c: pk[c].eu_skimmers)
+            r = pk[best]
+            text += (f" {e(eu)} reached the most European skimmers over the contest ({n(tot.loc[eu, 'eu_skimmers'])});"
+                     f" the most in any one hour was {e(best)}'s {n(r.eu_skimmers)} on {r.band} in the "
+                     f"{hz(r.hour)} hour on {day(r.hour)}.")
+        bullets.append(text)
+    # time on the air
+    op = T["operating_pattern"].set_index("call")
+    if len(op):
+        most = op.active_h.idxmax()
+        text = (f"<b>Time on the air.</b> Hours with at least one spot: " +
+                e(", ".join(f"{c} {op.loc[c, 'active_h']:.1f}" for c in op.index)) + f" (of {ctx.hours:.0f}).")
+        for c in op.index:
+            if ctx.cat.get(c) == "soab" and op.loc[c, "pct_spots_other_band_within_2min"] >= 20:
+                text += (f" {e(c)} alternated CQs between two bands much of the time "
+                         f"({op.loc[c, 'pct_spots_other_band_within_2min']:.0f}% of its spots had a spot on another "
+                         f"band within two minutes): the signature of SO2R.")
+        sil = T["silences"]
+        if len(sil):
+            s = sil.loc[sil.minutes.idxmax()]
+            text += (f" The longest silence was {e(s.call)}'s {s.minutes / 60:.1f} hours from {hz(s.start)} "
+                     f"{day(s.start)}.")
+        bullets.append(text)
+    # conditions
+    c = conditions_sentences(ctx)
+    if c:
+        bullets.append(f"<b>Conditions.</b> {c[0]}")
+    out.append(("bullets", bullets))
+    return out
+
+
+def stations_section(ctx):
+    T = ctx.T
+    st = T["stations"]
+    rows = []
+    for _, r in st.iterrows():
+        pos = r.position or "not given"
+        used = ("not used (no position)" if pd.isna(r.lat) else
+                f"{r.lat:.1f}°, {r.lon:.1f}°" + (" (approximate)" if "approximate" in str(pos) else ""))
+        rows.append([f"<b>{e(r.call)}</b>", e(pos.replace(", approximate centre", "")), e(r.category), e(used)])
+    out = [("h2", "1. The stations"),
+           ("table", ["Call", "Location", "Category", "Position used for distances"], rows, [1, 2, 2, 2])]
+    det = [c for c in ctx.calls if "detected" in str(ctx.catlabel.get(c, ""))]
+    text = ("Categories are as entered. Power is not known: every dB difference here is power, antenna, location "
+            "and terrain together.")
+    if det:
+        text += (f" The band for {joinand(det)} was not given, so it was detected from where "
+                 f"{'it was' if len(det) == 1 else 'they were'} heard (or from the log).")
+    if ctx.meta["not_heard"]:
+        text += f" Not spotted in the contest window: {joinand(ctx.meta['not_heard'])}."
+    out.append(("p", e(text)))
+    return out
+
+
+def method_section(ctx):
+    T = ctx.T
+    out = [("h2", "2. How the RBN sees a contest station"),
+           ("p", "Each RBN skimmer decodes CW (or RTTY) across its band and reports every station it hears calling "
+                 "CQ, with a signal-to-noise ratio (SNR) in dB. A station is spotted only while it is calling CQ; "
+                 "search-and-pounce contacts and listening are invisible. So spots measure transmitted signal and CQ "
+                 "time, and nothing about receive performance or contact totals."),
+           ("p", "SNR depends far more on the skimmer, its antenna, its noise and its distance than on the "
+                 "transmitting station. Three tools remove that:"),
+           ("bullets", [
+               f"<b>Matched model.</b> For each band, every spot's SNR is modelled as a station effect plus a skimmer "
+               f"effect plus a 2-hour time-block effect, fitted by least squares over skimmers that heard at least two "
+               f"of the stations. The station effects, relative to the band's reference ({e(ctx.ref)} where it was on "
+               f"the band), are the comparison. The same model is fitted separately for European, eastern and western "
+               f"North American, Japanese and South American skimmers.",
+               "<b>Direct pairs.</b> Each spot of one station is paired with the nearest spot of another station by the "
+               "same skimmer, on the same band, within ±10 minutes; the median difference is reported.",
+               "<b>Decode floor.</b> For each skimmer, its decode floor is the 2nd percentile of everything it "
+               "reported on that band during the contest. A station often within 3 dB of the floor was frequently "
+               "barely decodable, so its weaker moments went unreported and its average SNR is flattered."])]
+    scr = T["spot_screening"]
+    g = scr.groupby("call")[["raw", "kept", "dropped"]].sum()
+    raw, drop = int(g.raw.sum()), int(g.dropped.sum())
+    methods = scr.groupby("call").method.first()
+    by_log = [c for c in g.index if methods.get(c) == "log"]
+    text = ("A spot is kept only if it is on a contest band (and on the entered or detected band for single-band "
+            "entries), and ")
+    text += ("corroborated by a second skimmer that heard the same call on the same band within ±1 kHz and ±10 "
+             "minutes. Isolated single-skimmer spots are where misreads of other calls concentrate.")
+    if by_log:
+        text += (f" For {joinand(by_log)}, whose logs were supplied, a spot is kept instead when the log has a QSO on "
+                 f"that band within 10 minutes.")
+    text += f" Of {n(raw)} raw spots, {n(drop)} ({100 * drop / max(raw, 1):.1f}%) were removed."
+    var = T.get("variant_calls")
+    if var is not None and len(var):
+        vv = var.groupby("call").spots.sum()
+        text += (f" Portable variants seen in the data ({', '.join(vv.index)}; {n(vv.sum())} spots in all) are "
+                 f"probably misreads and were not merged in.")
+    rows = [[f"<b>{e(c)}</b>", n(g.loc[c, "raw"]), n(g.loc[c, "kept"]), n(g.loc[c, "dropped"]),
+             f"{100 * g.loc[c, 'dropped'] / max(g.loc[c, 'raw'], 1):.1f}%",
+             "log" if methods.get(c) == "log" else "second skimmer"]
+            for c in ctx.meta["calls"] if c in g.index]
+    out += [("h3", "2.1 Screening the spots"), ("p", e(text)),
+            ("table", ["Station", "Raw spots", "Kept", "Removed", "Share removed", "Check"], rows, None)]
+    return out
+
+
+def conditions_sentences(ctx):
+    T = ctx.T
+    out = []
+    gm = T.get("geomagnetic")
+    if gm is not None and len(gm):
+        g = gm[(gm.start >= ctx.start) & (gm.start < ctx.end)]
+        if len(g):
+            pk = g.loc[g.kp.idxmax()]
+            daily = g.groupby(g.start.dt.date).agg(ap=("daily_ap", "first"), kmin=("kp", "min"), kmax=("kp", "max"))
+            s = (f"Planetary Kp reached {pk.kp:.1f} at {hz(pk.start)}–{hz(pk.start + pd.Timedelta(hours=3))} on "
+                 f"{day(pk.start)}; daily Ap " +
+                 " then ".join(f"{int(r.ap)}" for _, r in daily.iterrows()) + ".")
+            if "f107_obs" in g and g.f107_obs.notna().any():
+                s += (f" Solar flux was about {g.f107_obs.mean():.0f} and the sunspot number about "
+                      f"{g.sunspot_number.mean():.0f}.")
+            out.append(s)
+    c = T.get("conditions_hourly")
+    if c is not None and len(c) and "na_calls_heard_in_eu" in c:
+        parts = []
+        for b in ctx.meta["bands"]:
+            d = c[c.band == b]
+            if d.empty or d.na_calls_heard_in_eu.max() < 20:
+                continue
+            for dd, x in d.groupby(d.hour.dt.date):
+                if x.na_calls_heard_in_eu.max() >= 20:
+                    r = x.loc[x.na_calls_heard_in_eu.idxmax()]
+                    parts.append(f"{b} {hz(r.hour)} {day(r.hour)[:3]} ({n(r.na_calls_heard_in_eu)})")
+        if parts:
+            out.append("From North America to Europe, the busiest hour for each band and day (distinct North "
+                       "American calls heard calling CQ by European skimmers): " + "; ".join(parts) + ".")
+    return out
+
+
+def conditions_section(ctx, figs):
+    out = [("h2", "3. Radio conditions")]
+    if "conditions" in figs:
+        out.append(("fig", "conditions", "Top: planetary Kp. Bottom: how many different North American stations "
+                                         "calling CQ were heard by European skimmers each hour, by band, across the "
+                                         "whole contest (not just these stations). Band colours are not the "
+                                         "station colours."))
+    for s in conditions_sentences(ctx):
+        out.append(("p", e(s)))
+    if len(out) == 1:
+        out.append(("p", "No conditions data were available for this contest."))
+    return out
+
+
+def periods(seg, join_min=45, keep_min=60):
+    """Runs of activity: segments merged across gaps under join_min minutes, kept when at least keep_min long."""
+    out = []
+    for r in seg.sort_values("start").itertuples():
+        if out and (r.start - out[-1][1]).total_seconds() < join_min * 60:
+            out[-1][1] = max(out[-1][1], r.end)
+        else:
+            out.append([r.start, r.end])
+    return [(a, b) for a, b in out if (b - a).total_seconds() >= keep_min * 60]
+
+
+def station_paragraph(ctx, c):
+    T = ctx.T
+    op = T["operating_pattern"].set_index("call")
+    if c not in op.index:
+        return None, None
+    o = op.loc[c]
+    act = T["active_minutes_by_band"].set_index("call").loc[c]
+    bands = [b for b in ctx.meta["bands"] if b in act.index and act[b] > 0]
+    sil = T["silences"]
+    sil = sil[sil.call == c]
+    seg = T["band_segments"]
+    seg = seg[seg.call == c]
+    freqs = T["run_frequencies"]
+    freqs = freqs[freqs.call == c].sort_values("spots", ascending=False)
+    typ = ctx.cat.get(c)
+    two = o.pct_spotted_minutes_on_2plus_bands
+    if typ == "sosb" or len(bands) == 1:
+        b = bands[0] if bands else ""
+        title = f"{c}: {b} only"
+    elif typ == "soab" and o.pct_spots_other_band_within_2min >= 20:
+        title = f"{c}: two radios, two bands"
+    elif typ in ("ms", "multi") and two < 10:
+        title = f"{c}: one run signal, all weekend" if o.active_h >= 0.75 * ctx.hours else f"{c}: one run signal"
+    else:
+        title = f"{c}: {o.active_h:.0f} hours on {plural(len(bands), 'band')}"
+    s = [f"{c} was spotted in {o.active_h:.1f} of {ctx.hours:.0f} hours"]
+    if len(seg) and (typ == "sosb" or len(bands) == 1):
+        per = periods(seg)
+        if per:
+            s[-1] += (f", all on {bands[0] if bands else 'one band'}. Its main operating periods were " +
+                      joinand([f"{day(a)[:3]} {hz(a)}–{'' if a.date() == b.date() else day(b)[:3] + ' '}{hz(b)}"
+                               for a, b in per]))
+    if len(bands) > 1:
+        top = sorted(bands, key=lambda b: -act[b])
+        s[-1] += (", most on " + joinand([f"{b} ({act[b] / 60:.1f} h)" for b in top[:3]]))
+    s[-1] += "."
+    if typ == "soab" and o.pct_spots_other_band_within_2min >= 20:
+        s.append(f"{o.pct_spots_other_band_within_2min:.0f}% of its spots had a spot on another band within two "
+                 f"minutes and {two:.0f}% of its spotted minutes had spots on two bands: CQs alternating between two "
+                 f"bands, the signature of SO2R.")
+    elif typ in ("ms", "multi"):
+        s.append(f"Only {two:.1f}% of its spotted minutes show two bands, so the run signal almost always sat on one "
+                 f"band at a time." if two < 10 else
+                 f"{two:.1f}% of its spotted minutes show spots on two bands.")
+        m2 = T.get("multi_single_two_band_minutes")
+        if m2 is not None and len(m2[m2.call == c]):
+            k = m2[m2.call == c].m.nunique()
+            s.append(f"In {plural(k, 'minute')} it was spotted by two or more skimmers on each of two bands; most "
+                     f"fall at band changes. The RBN cannot say which transmitter produced these; the log would "
+                     f"settle it. They are listed in the workbook (multi_single_two_band_minutes).")
+    if len(sil):
+        lng = sil.loc[sil.minutes.idxmax()]
+        s.append(f"Gaps of more than 30 minutes with no spot on any band total {sil.minutes.sum() / 60:.1f} hours, "
+                 f"the longest {lng.minutes / 60:.1f} hours from {hz(lng.start)} {day(lng.start)}"
+                 f"{' (off time or search-and-pounce; the RBN cannot tell which)' if lng.minutes < 600 else ''}.")
+    else:
+        s.append("It had no gap of more than 30 minutes.")
+    if len(freqs):
+        top = ", ".join(f"{f.f:.0f}" for f in freqs.head(2).itertuples())
+        s.append(f"It used {int(o.distinct_run_freqs)} different (1 kHz) run frequencies; the busiest were {top} kHz. "
+                 f"Median speed {o.median_wpm:.0f} wpm.")
+    return title, " ".join(s)
+
+
+def cq_section(ctx, figs):
+    T = ctx.T
+    out = [("h2", "4. When and where each station called CQ")]
+    if "timeline" in figs:
+        out.append(("fig", "timeline", "Each station's runs of spots by band and time (gaps under 15 minutes "
+                                       "joined). Gaps are times with no CQ heard: off time, or search-and-pounce."))
+    if "cq_hours" in figs:
+        out.append(("fig", "cq_hours", "Hours containing at least one spot, by band (5-minute bins). A station "
+                                       "alternating CQs on two bands counts on both."))
+    op = T["operating_pattern"].set_index("call")
+    tot = T["station_totals"].set_index("call")
+    rows = []
+    for c in ctx.meta["calls"]:
+        if c not in op.index:
+            continue
+        o = op.loc[c]
+        rows.append([f"<b>{e(c)}</b>", n(o.spots), n(tot.loc[c, "skimmers"]), n(tot.loc[c, "eu_skimmers"]),
+                     f"{o.active_h:.1f}", f"{o.silent_h:.1f}", f"{o.pct_spots_other_band_within_2min:.0f}%",
+                     n(o.band_changes), f"{o.median_wpm:.0f}"])
+    if rows:
+        out.append(("table", ["Station", "Spots", "Skimmers", "EU skimmers", "Hours with spots", "Hours silent",
+                              "Other band ≤2 min", "Band changes", "WPM"], rows, None))
+        out.append(("note", "“Hours silent” counts gaps of more than 30 minutes with no spot on any band. “Other band "
+                            "≤2 min” is the share of spots with a spot on a different band within two minutes, an "
+                            "SO2R measure. Band changes count minute-to-minute changes of the busiest band."))
+    for i, c in enumerate([c for c in ctx.meta["calls"] if c in op.index], 1):
+        title, text = station_paragraph(ctx, c)
+        if title:
+            out += [("h3", f"4.{i} {title}"), ("p", e(text))]
+    return out
+
+
+def signal_section(ctx, figs):
+    T = ctx.T
+    out = [("h2", "5. Signal strength, matched skimmer by skimmer")]
+    if ctx.fe_all.empty:
+        out.append(("p", "No band had enough skimmers that heard two of the stations to fit the matched model."))
+        return out
+    if "fixed_effects" in figs:
+        out.append(("fig", "fixed_effects", "Each station's signal relative to the band's reference, from the "
+                                            "matched model (same skimmer, same 2-hour block), all receivers pooled. "
+                                            "Bars are 95% intervals."))
+    if "fixed_effects_regions" in figs:
+        out.append(("p", "Pooled results mix directions, and for stations far apart they mix very different paths. "
+                         "Splitting by where the skimmer is gives the clearer picture:"))
+        out.append(("fig", "fixed_effects_regions", "By receive region. EU = Europe; NA-E and NA-W = North American "
+                                                    "skimmers east and west of 100°W; JA = Japan; SA = South America. "
+                                                    "A region is shown where both stations had at least 30 spots."))
+    rows = []
+    for band in ctx.meta["bands"]:
+        d = ctx.fe[ctx.fe.band == band]
+        for s in dict.fromkeys(d[d.rx_region == "all"].station):
+            row = [band, f"<b>{e(s)}</b> vs {e(d.vs.iloc[0])}"]
+            for r in ["all"] + REGION_COLS:
+                x = d[(d.station == s) & (d.rx_region == r)]
+                row.append(db(x.db.iloc[0], x.se_db.iloc[0]).replace(" dB", "") if len(x) else "–")
+            rows.append(row)
+    out.append(("table", ["Band", "Station", "All", "EU", "JA", "SA", "NA-E", "NA-W"], rows,
+                [0.7, 1.5, 1, 1, 1, 1, 1, 1]))
+    out.append(("note", "dB relative to the band's reference, with 95% intervals. A dash means too few spots (fewer "
+                        "than 30 for either station) at skimmers in that region."))
+    sec = 1
+    hb = charts.headline_band(T, ctx.meta)
+    for band in ctx.shared_bands():
+        vs, eff = ctx.effects(band)
+        if len(eff) < 2:
+            continue
+        others = [s for s in eff if s != vs]
+        title = (f"{band}: {plural(len(eff), 'station')} on one band" if len(eff) > 2 else
+                 f"{band}: {joinand(sorted(eff, key=lambda s: ctx.meta['calls'].index(s)))}")
+        s = [f"Pooled over all skimmers, " + "; ".join(compare(x, vs, *eff[x]) for x in others) + "."]
+        for x in others:
+            reg = regional_list(ctx, band, x)
+            if len(reg) >= 2:
+                s.append(f"{x} against {vs} by region: " + ", ".join(reg) + ".")
+        order = sorted(eff, key=lambda x: -eff[x][0])
+        lead = order[0]
+        dp = []
+        for x in order[1:]:
+            p = pairs_overall(T, lead, x, band)
+            if p:
+                dp.append(f"{lead} minus {x} {db(p[0])} ({n(p[1])} pairs at {n(p[2])} skimmers)")
+        if dp:
+            s.append("Direct pairs (same skimmer within 10 minutes), median: " + "; ".join(dp) + ".")
+        dx = [r for r in DX_REGIONS if any(r in pairs_by_region(T, lead, x, band) for x in order[1:])]
+        if dx and len(eff) > 1:
+            s.append("Close-in North American skimmers are often inside the skip zone, so the DX regions (" +
+                     ", ".join(REGION_NAMES[r] for r in dx) + ") are the fairer test of the antennas.")
+        out += [("h3", f"5.{sec} {title}"), ("p", e(" ".join(s)))]
+        sec += 1
+        if band == hb:
+            if "margin" in figs:
+                out.append(("fig", "margin", f"{band}: {lead} minus each other station at the same skimmer within 10 "
+                                             f"minutes, median per hour (hours with at least 8 pairs). Positive means "
+                                             f"{lead} was louder."))
+            regs = {x: pairs_by_region(T, lead, x, band) for x in order[1:]}
+            allr = [r for r in ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"]
+                    if any(r in v for v in regs.values())]
+            if allr:
+                trows = []
+                for r in allr:
+                    row = [f"<b>{r}</b>"]
+                    for x in order[1:]:
+                        v = regs[x].get(r)
+                        row.append(f"{db(v[0])} ({n(v[1])})" if v else "–")
+                    trows.append(row)
+                out.append(("table", ["Skimmer region"] + [f"{lead} − {x} (pairs)" for x in order[1:]], trows, None))
+                out.append(("note", f"{band}: median paired difference by where the skimmer is, with the number of "
+                                    f"pairs."))
+    fl = T["pct_spots_within_3db_of_floor"]
+    if len(fl):
+        bands = [b for b in ctx.meta["bands"] if b in fl.columns and fl[b].notna().any()]
+        rows = []
+        for _, r in fl.iterrows():
+            rows.append([f"<b>{e(r.call)}</b>"] + ["–" if pd.isna(r[b]) else f"{r[b]:.0f}%" for b in bands])
+        long = fl.melt(id_vars="call", value_vars=bands, var_name="variable").dropna()
+        out += [("h3", f"5.{sec} How often each station was near the decode floor"),
+                ("table", ["Station"] + bands, rows, None)]
+        text = "Share of spots within 3 dB of the skimmer's decode floor."
+        if len(long) >= 2:
+            lo, hi = long.loc[long.value.idxmin()], long.loc[long.value.idxmax()]
+            text += (f" {lo.call}'s {lo.value:.0f}% on {lo.variable} is the lowest; {hi.call}'s {hi.value:.0f}% on "
+                     f"{hi.variable} the highest, so much of that signal was marginal.")
+        out.append(("p", e(text)))
+    return out
+
+
+def reach_section(ctx, figs):
+    T = ctx.T
+    out = [("h2", "6. Reach: who heard whom")]
+    if "reach" in figs:
+        out.append(("fig", "reach", "Distinct skimmers per hour, all bands. Dips are band changes, "
+                                    "search-and-pounce, or off time."))
+    hb = charts.headline_band(T, ctx.meta)
+    if hb and "eu_opening" in figs:
+        out.append(("fig", "eu_opening", f"{hb} to Europe. Top: distinct European skimmers per hour. Bottom: as a "
+                                         f"share of all European skimmers reporting on {hb} that hour."))
+        parts = []
+        for c in ctx.calls:
+            r = eu_peak(T, c, hb)
+            if r is not None:
+                parts.append(f"{c} {n(r.eu_skimmers)} in the {hz(r.hour)} hour on {day(r.hour)}")
+        if parts:
+            out.append(("p", e(f"Most European skimmers in one hour on {hb}: " + "; ".join(parts) + ". Reach counts "
+                               "skimmers, so it depends on CQ time and the band chosen as much as on signal.")))
+    if "distance" in figs:
+        out.append(("fig", "distance", "Distinct skimmers over the whole contest by distance from the station. "
+                                       "Distances from approximate (state or section) positions are good to a few "
+                                       "hundred km."))
+    sk = T["skimmers_by_region"]
+    if len(sk):
+        cols = [c for c in ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"] if c in sk.columns]
+        order = {c: i for i, c in enumerate(ctx.meta["calls"])}
+        bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
+        sk = sk.assign(_b=sk.band.map(bo), _c=sk.call.map(order)).sort_values(["_b", "_c"])
+        rows = [[f"<b>{e(r.call)}</b>", r.band] + [n(r[c]) for c in cols] for _, r in sk.iterrows()]
+        out.append(("table", ["Station", "Band"] + [{"AS": "Asia"}.get(c, c) for c in cols], rows, None))
+        out.append(("note", "Distinct skimmers over the whole contest, by region."))
+    return out
+
+
+def takeaways(ctx):
+    T = ctx.T
+    out = [("h2", "7. What each station can take away")]
+    tot = T["station_totals"].set_index("call")
+    op = T["operating_pattern"].set_index("call")
+    for c in ctx.calls:
+        bl = []
+        for band in ctx.shared_bands():
+            vs, eff = ctx.effects(band)
+            if c not in eff or len(eff) < 2:
+                continue
+            order = sorted(eff, key=lambda s: -eff[s][0])
+            if order[0] == c:
+                gap = eff[c][0] - eff[order[1]][0]
+                bl.append(f"On {band} it was the loudest of {plural(len(eff), 'station')} at the same skimmers, "
+                          f"{gap:.1f} dB ahead of {order[1]}." if gap >= 0.5 else
+                          f"On {band} it was level with {order[1]} at the top ({gap:+.1f} dB).")
+            else:
+                gap = eff[order[0]][0] - eff[c][0]
+                bl.append(f"On {band} it trailed {order[0]} by {gap:.1f} dB at the same skimmers"
+                          f" (rank {order.index(c) + 1} of {len(eff)}).")
+            if c != vs:
+                reg = {}
+                for r in REGION_COLS:
+                    _, er = ctx.effects(band, r)
+                    if c in er:
+                        reg[r] = er[c][0]
+                if len(reg) >= 2 and max(reg.values()) - min(reg.values()) >= 3:
+                    hi, lo = max(reg, key=reg.get), min(reg, key=reg.get)
+                    bl.append(f"Against {vs} on {band}, the strongest direction was {REGION_NAMES[hi]} "
+                              f"({db(reg[hi])}) and the weakest {REGION_NAMES[lo]} ({db(reg[lo])}): look at "
+                              f"heading and take-off angle there first.")
+            if len(bl) >= 3:
+                break
+        if c in tot.index and len(tot) > 1:
+            rk = int(tot.eu_skimmers.rank(ascending=False, method="min")[c])
+            bl.append(f"Heard by {n(tot.loc[c, 'skimmers'])} skimmers, {n(tot.loc[c, 'eu_skimmers'])} in Europe "
+                      f"(rank {rk} of {len(tot)} for Europe).")
+        if c in op.index:
+            bl.append(f"Spotted in {op.loc[c, 'active_h']:.1f} hours; {op.loc[c, 'silent_h']:.1f} hours had no spot "
+                      f"for over 30 minutes at a time.")
+        out += [("h4", c), ("bullets", [e(b) for b in bl])]
+    return out
+
+
+def caveats(ctx):
+    items = narrative.caveats(ctx.T, ctx.meta) + [
+        "Selection: matched results reflect the skimmers that heard both stations. A station that a region's "
+        "skimmers mostly did not hear is compared only on the few spots that did get through, so reach and SNR must "
+        "be read together.",
+        "Geometry: close-in skimmers, especially inside the skip zone, measure geometry more than antennas. The DX "
+        "regions (Europe, Japan, South America from North America) are the cleanest test.",
+        "Spots are not QSOs: RBN spot rates are not QSO rates. A station with a big pileup may CQ less often and draw "
+        "fewer spots per hour.",
+    ]
+    return [("h2", "8. Caveats and confidence"), ("bullets", [e(x) for x in items])]
+
+
+def appendices(ctx):
+    T = ctx.T
+    sb = T["station_band_summary"]
+    order = {c: i for i, c in enumerate(ctx.meta["calls"])}
+    bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
+    sb = sb.assign(_c=sb.call.map(order), _b=sb.band.map(bo)).sort_values(["_c", "_b"])
+    rows = [[e(r.call), r.band, n(r.spots), n(r.skimmers), n(r.eu_skimmers), n(r.ja_as_skimmers),
+             f"{r.median_snr:.0f}", n(r.max_km) if pd.notna(r.max_km) else "–",
+             f"{r.median_wpm:.0f}" if pd.notna(r.median_wpm) else "–"] for _, r in sb.iterrows()]
+    k = T["spots_kept"]
+    days = sorted({d.strftime("%-d %B %Y") for d in pd.date_range(ctx.start, ctx.end - pd.Timedelta(seconds=1),
+                                                                    freq="D")})
+    grid_share = 100 * k.grid.notna().mean() if len(k) else 0
+    method = [
+        f"<b>Data.</b> RBN raw daily files for {e(joinand(days))} (reversebeacon.net): {e(ctx.meta['mode'])} spots "
+        f"of {e(joinand(ctx.meta['calls']))} from {hz(ctx.start)} {ctx.start:%-d %b} to "
+        f"{hz(ctx.end - pd.Timedelta(minutes=1))} {ctx.end - pd.Timedelta(minutes=1):%-d %b}, "
+        f"{n(ctx.meta['spots_kept'] + ctx.meta['spots_dropped'])} raw and {n(ctx.meta['spots_kept'])} after screening. "
+        f"Skimmer locations come from the RBN node list (Maidenhead grid); {grid_share:.0f}% of spots are from "
+        f"skimmers with a known grid. Regions are by skimmer continent, with North America split at 100°W and Japan "
+        f"separated from the rest of Asia.",
+        "<b>Screening.</b> A spot is kept if it is on a contest band (WARC excluded), on the entry's band for "
+        "single-band entries, and confirmed by another skimmer that reported the same call on the same band within "
+        "±1 kHz and ±10 minutes, or by the station's log when one was supplied.",
+        "<b>Matched model.</b> For each band (and each receive region), SNR = station effect + skimmer effect + 2-hour "
+        "block effect, fitted by least squares on skimmers that heard at least two of the stations; the band's "
+        "reference station = 0. Regional fits need at least 30 spots from each station compared. Intervals are ±1.96 "
+        "standard errors.",
+        "<b>Direct pairs.</b> Nearest spot of station B by the same skimmer, same band, within ±10 minutes of each "
+        "spot of station A. Summaries need at least 10 pairs.",
+        "<b>Time measures.</b> Hours with spots count 5-minute bins with at least one spot. Silences are gaps of more "
+        "than 30 minutes with no spot on any band. Band segments are built per band, ending at a gap of more than 15 "
+        "minutes.",
+        f"<b>Conditions and rules.</b> Geomagnetic data: {e(ctx.meta.get('geomag_source') or 'not available')}. "
+        f"Contest period from the sponsor's rules (the rbncompare calendar).",
+        f"<b>Tables.</b> Every table is in the Excel and CSV downloads. Generated by {e(SITE)}.",
+    ]
+    return [("h2", "Appendix A. Spot summary by station and band"),
+            ("table", ["Station", "Band", "Spots", "Skimmers", "EU", "JA/Asia", "Median SNR", "Max km", "WPM"], rows,
+             None),
+            ("h2", "Appendix B. Method details"), ("bullets", method)]
+
+
+SITE = "rbncompare.microwavedx.com"
+
+
+def build(T, meta, figs):
+    ctx = Ctx(T, meta)
+    if not ctx.calls:
+        return header(ctx) + [("p", "None of the stations was spotted by the RBN in the contest window.")]
+    blocks = header(ctx)
+    for part in (short_version(ctx), stations_section(ctx), method_section(ctx), conditions_section(ctx, figs),
+                 cq_section(ctx, figs), signal_section(ctx, figs), reach_section(ctx, figs), takeaways(ctx),
+                 caveats(ctx), appendices(ctx)):
+        blocks += part
+    return blocks
+
+
+def footer_text(meta):
+    return f"{meta['contest']} · RBN comparison: {', '.join(meta['calls'])}"
