@@ -127,9 +127,10 @@ Each contest entry has these fields:
   - The unit and end-to-end tests pass. They cover the API, quotas, Cabrillo upload, the job, downloads and delete.
   - The SAM template validates, and the container image builds.
 - **Calendar.** The dates and exchanges were read from each sponsor's rules on 2026-12-05. For ARRL DX, Sweepstakes and IARU HF the pages give only the rule ("third full weekend…"), so those dates are computed from the rule, and a test checks them.
+- **Verified by Rus on the deployed site (2026-12-05):**
+  - the deployed site works;
+  - Cognito sign-in works in a browser.
 - **Not yet verified:**
-  - the deployed site;
-  - Cognito sign-in in a browser;
   - presigned uploads from a browser;
   - the monthly cost email.
 
