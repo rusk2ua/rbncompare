@@ -1,5 +1,9 @@
 # Changelog
 
+## Next deploy
+
+- Reports say a station was "weaker", not "quieter", when its signal was lower.
+
 ## 2026.12.05 (zip download, skimmer regions)
 
 - "Everything (zip)" download: one zip with all of a comparison's outputs and a README. Built when a job finishes; comparisons made earlier get theirs the first time their downloads are opened. Deleted with the other outputs.

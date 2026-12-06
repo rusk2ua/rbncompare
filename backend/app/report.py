@@ -121,7 +121,7 @@ def compare(a, b, d, se):
     """'A was 2.1 dB louder than B' / 'A and B were even' (inside 2 standard errors or under 0.5 dB)."""
     if abs(d) < max(0.5, 2 * se):
         return f"{a} and {b} were even ({db(d)})"
-    return f"{a} was {abs(d):.1f} dB {'louder' if d > 0 else 'quieter'} than {b}"
+    return f"{a} was {abs(d):.1f} dB {'louder' if d > 0 else 'weaker'} than {b}"
 
 
 def regional_list(ctx, band, station):

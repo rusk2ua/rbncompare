@@ -214,3 +214,11 @@ def test_single_band_without_band_is_accepted():
     s = api._station({"call": "K2XYZ", "category": {"type": "sosb", "band": None}, "position": {"kind": "none"}},
                      c, "u1")
     assert s["category"] == {"type": "sosb", "band": None}
+
+
+def test_comparisons_say_weaker_not_quieter():
+    import narrative
+    import report
+    assert report.compare("A", "B", -2.0, 0.2) == "A was 2.0 dB weaker than B"
+    assert narrative._cmp(-2.0, 0.2, "A", "B") == "A was 2.0 dB weaker than B"
+    assert report.compare("A", "B", 2.0, 0.2) == "A was 2.0 dB louder than B"

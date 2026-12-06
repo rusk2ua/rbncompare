@@ -9,7 +9,7 @@ def _cmp(db, se, a, b):
     """'A was 2.1 dB louder than B' / 'about even with' (difference inside 2 standard errors or under 0.5 dB)."""
     if abs(db) < max(0.5, 2 * se):
         return f"{a} was about even with {b} ({db:+.1f} dB)"
-    return f"{a} was {abs(db):.1f} dB {'louder' if db > 0 else 'quieter'} than {b}"
+    return f"{a} was {abs(db):.1f} dB {'louder' if db > 0 else 'weaker'} than {b}"
 
 
 def findings(T, meta):
