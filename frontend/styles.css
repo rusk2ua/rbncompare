@@ -72,3 +72,7 @@ button:disabled { opacity: .55; cursor: default; }
 .bg { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
 .top, main, .foot { position: relative; }
 .intro h1, .intro p { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+
+/* "New comparison", between the Outputs card and Your comparisons */
+.new-comparison { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0; }
+.new-comparison .hint { margin: 0; }

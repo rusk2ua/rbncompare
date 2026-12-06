@@ -3,6 +3,7 @@
 ## Next deploy
 
 - Reports say a station was "weaker", not "quieter", when its signal was lower.
+- "New comparison" button between the Outputs card and Your comparisons: clears the stations, re-checks every skimmer region, restores the default outputs (PDF and web page) and clears the status line. The contest stays selected. Disabled while a comparison is running.
 
 ## 2026.12.05 (zip download, skimmer regions)
 

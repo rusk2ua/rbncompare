@@ -308,6 +308,7 @@ async function runJob() {
   if (!c || !c.ready) { out.className = 'status bad'; out.textContent = 'Choose a contest that has all its RBN data.'; return; }
   if (!stations.length) { out.className = 'status bad'; out.textContent = 'Enter at least one call.'; return; }
   $('#run').disabled = true;
+  $('#new-comparison').disabled = true;
   out.className = 'status';
   out.textContent = '';
   const box = $('#run-progress'), bar = $('#run-bar'), stage = $('#run-stage'), clock = $('#run-elapsed');
@@ -334,8 +335,23 @@ async function runJob() {
     clearInterval(timer);
     box.hidden = true;
     $('#run').disabled = false;
+    $('#new-comparison').disabled = false;
     refreshUsage();
   }
+}
+
+// Start over: blank stations, every region, the default outputs, no status. Keeps the contest (usually the same one).
+function newComparison() {
+  $('#stations').replaceChildren();
+  addStation();
+  addStation();
+  $$('#regions input').forEach((i) => { i.checked = true; });
+  $$('#formats input').forEach((i) => { i.checked = i.defaultChecked; });
+  const out = $('#run-status');
+  out.className = 'status';
+  out.textContent = '';
+  $('#stations').closest('.card').scrollIntoView({behavior: 'smooth', block: 'start'});
+  $('.station .call').focus({preventScroll: true});
 }
 
 const LABELS = {all: 'Everything (zip)', pdf: 'PDF', html: 'Web page', xlsx: 'Excel', csv: 'CSV (zip)', png: 'Infographic'};
@@ -429,6 +445,7 @@ async function start() {
   $('#rbn-files').addEventListener('change', (e) => { uploadRbn(Array.from(e.target.files)); e.target.value = ''; });
   $('#add-station').addEventListener('click', () => addStation());
   $('#run').addEventListener('click', runJob);
+  $('#new-comparison').addEventListener('click', newComparison);
   $('#extend').addEventListener('click', requestExtension);
   $('#regions-all').addEventListener('click', () => $$('#regions input').forEach((i) => { i.checked = true; }));
   await loadContests();
