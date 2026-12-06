@@ -207,5 +207,18 @@ fi
 
 say "Done!  $URL"
 echo "    A new CloudFront distribution can take 5-10 minutes to answer everywhere."
-[[ -n "${ALERT_EMAIL:-}" ]] && echo "    Confirm the SNS subscription email sent to $ALERT_EMAIL to get alarms and the monthly report."
+alert_subscription_note() {
+  # Remind only while the alert email's subscription still awaits confirmation (or can't be checked).
+  [[ -n "${ALERT_EMAIL:-}" ]] || return 0
+  local topic="arn:aws:sns:${REGION}:${ACCOUNT}:${STACK_NAME}-alerts" state
+  state=$(aws sns list-subscriptions-by-topic --region "$REGION" --topic-arn "$topic" \
+    --query "Subscriptions[?Protocol=='email' && Endpoint=='$ALERT_EMAIL'].SubscriptionArn | [0]" \
+    --output text 2>/dev/null) || state=""
+  case "$state" in
+    arn:aws:sns:*) echo "    Alerts and invitation requests go to $ALERT_EMAIL (subscription confirmed)." ;;
+    PendingConfirmation) echo "    Confirm the SNS subscription email sent to $ALERT_EMAIL to get alarms, invitation requests and the monthly report." ;;
+    *) echo "    Couldn't check the alert subscription; if you haven't, confirm the SNS email sent to $ALERT_EMAIL." ;;
+  esac
+}
+alert_subscription_note
 echo "    Invite people with:  ./invite-user.sh someone@example.com"

@@ -1,5 +1,9 @@
 # Changelog
 
+## Next deploy
+
+- deploy.sh asks you to confirm the alert email subscription only while it is still pending; once confirmed it says where alerts and invitation requests go.
+
 ## 2026.12.06 (invitation requests, New comparison, "weaker")
 
 - Reports say a station was "weaker", not "quieter", when its signal was lower.
