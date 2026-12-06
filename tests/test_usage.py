@@ -42,7 +42,7 @@ def test_user_hash_is_stable_and_not_the_id():
 
 
 def test_finished_days_are_compacted(store):
-    old = (dt.date.today() - dt.timedelta(days=3)).isoformat()
+    old = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=3)).isoformat()
     storage.put_json(f"usage/raw/{old}/analysis-x.json", {
         "type": "analysis", "ts": old + "T12:00:00Z", "user": "u1", "contest": "cqww-cw-2026",
         "contestName": "CQ WW DX CW 2026", "stations": 3, "categories": ["soab", "ms", "mm"],
@@ -56,7 +56,7 @@ def test_finished_days_are_compacted(store):
     s = published(store, "data.json")
     assert s["totals"]["comparisons"] == 1 and s["totals"]["spots"] == 5000
     assert s["contests"] == {"CQ WW DX CW 2026": 1} and s["bands"] == {"20m": 3000, "40m": 2000}
-    assert s["daily"][-1]["date"] == dt.date.today().isoformat()
+    assert s["daily"][-1]["date"] == dt.datetime.now(dt.timezone.utc).date().isoformat()
     bg = published(store, "bg.json")
     assert bg["comparisons"] == 1 and bg["paths"][0] == [42, -76, 52, 5, 120]
     usage.aggregate()                                          # idempotent: nothing counted twice

@@ -71,6 +71,7 @@ def analysis_record(user, job, result=None, seconds=None, error=None):
            "categories": [s["category"]["type"] for s in st],
            "positionKinds": [s.get("position", {}).get("kind", "none") for s in st],
            "cabrillo": sum(1 for s in st if s.get("cabrillo")), "outputs": list(job.get("formats", [])),
+           "skimmerRegions": list(job.get("regions") or []),
            "seconds": seconds, "status": "error" if error else "ok"}
     if error:
         rec["error"] = error

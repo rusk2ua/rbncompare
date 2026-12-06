@@ -88,7 +88,7 @@ def analyze(event):
         data = (rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c), rbndata.skimmers(c), gm,
                 rbndata.variants(c, calls))
         progress("Comparing the stations")
-        result = analysis.run(c, stations, *data)
+        result = analysis.run(c, stations, *data, regions=job.get("regions"))
         result["meta"]["geomag_source"] = gsrc
         base = f"{c['id']}_{'-'.join(x.replace('/', '-') for x in calls)}"
         with tempfile.TemporaryDirectory() as tmp:

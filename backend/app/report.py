@@ -81,6 +81,22 @@ class Ctx:
         self.start, self.end = pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"])
         self.hours = (self.end - self.start).total_seconds() / 3600
         self.ref = meta["reference"]
+        import analysis
+        self.regions = meta.get("regions") or list(analysis.REGIONS)
+        self.all_regions = len(self.regions) == len(analysis.REGIONS)
+        self.eu = "EU" in self.regions
+        self.cols = [r for r in REGION_COLS if r in self.regions]
+
+    def region_phrase(self):
+        """'' for all regions, else 'skimmers in Europe only' / 'skimmers in 6 of 8 regions (not ...)'."""
+        import analysis
+        if self.all_regions:
+            return ""
+        names = analysis.REGION_NAMES
+        if len(self.regions) == 1:
+            return f"skimmers in {names[self.regions[0]]} only"
+        left = [names[r] for r in analysis.REGIONS if r not in self.regions]
+        return (f"skimmers in {len(self.regions)} of {len(analysis.REGIONS)} regions (not " + joinand(left) + ")")
 
     def effects(self, band, region="all"):
         """{station: (db, se)} on a band, reference 0, from the matched model."""
@@ -111,7 +127,7 @@ def compare(a, b, d, se):
 def regional_list(ctx, band, station):
     """'+1.1 dB in Europe, +1.0 dB in Japan' for station vs the band reference."""
     parts = []
-    for r in REGION_COLS:
+    for r in ctx.cols:
         vs, eff = ctx.effects(band, r)
         if station in eff and station != vs:
             parts.append(f"{db(eff[station][0])} in {REGION_NAMES[r]}")
@@ -167,7 +183,8 @@ def header(ctx):
         ("subtitle", f"What the Reverse Beacon Network shows about how the skimmers heard each station, "
                      f"with {ctx.ref} as the reference"),
         ("meta", f"Contest period {hz(ctx.start)} {ctx.start:%-d %B} to {hz(last)} {last:%-d %B %Y} · {src} · "
-                 f"{n(total)} validated spots · generated {dt.datetime.now(dt.UTC):%-d %B %Y}"),
+                 f"{n(total)} validated spots" + (f" at {ctx.region_phrase()}" if ctx.region_phrase() else "") +
+                 f" · generated {dt.datetime.now(dt.UTC):%-d %B %Y}"),
     ]
 
 
@@ -177,7 +194,9 @@ def short_version(ctx):
     out = [("h2", "The short version")]
     logs = [c for c in ctx.calls if ctx.haslog.get(c)]
     out.append(("p", f"{plural(len(ctx.calls), 'station')}, {ctx.hours:.0f} hours, and {n(len(k))} automatic signal "
-                     f"reports from {n(k.skimmer.nunique())} skimmers worldwide. Stations are compared only where the "
+                     f"reports from {n(k.skimmer.nunique())} " +
+                     (f"{ctx.region_phrase()}" if ctx.region_phrase() else "skimmers worldwide") +
+                     f". Stations are compared only where the "
                      f"same skimmer heard them on the same band at nearly the same time, so differences in skimmers, "
                      f"propagation and time of day cancel out. " +
                      ("No logs were used, so this shows how loud each station was and when it was calling CQ, not how "
@@ -213,7 +232,7 @@ def short_version(ctx):
                 e(", ".join(f"{c} {n(tot.loc[c, 'skimmers'])}" for c in tot.index if c != top)) + ").")
         pk = {c: eu_peak(T, c) for c in tot.index}
         pk = {c: v for c, v in pk.items() if v is not None}
-        if pk:
+        if pk and ctx.eu:
             best = max(pk, key=lambda c: pk[c].eu_skimmers)
             r = pk[best]
             text += (f" {e(eu)} reached the most European skimmers over the contest ({n(tot.loc[eu, 'eu_skimmers'])});"
@@ -273,7 +292,8 @@ def stations_section(ctx):
         text += (f" The band for {joinand(det)} was not given, so it was detected from where "
                  f"{'it was' if len(det) == 1 else 'they were'} heard (or from the log).")
     if ctx.meta["not_heard"]:
-        text += f" Not spotted in the contest window: {joinand(ctx.meta['not_heard'])}."
+        text += (f" Not spotted in the contest window" + ("" if ctx.all_regions else " by the skimmers chosen") +
+                 f": {joinand(ctx.meta['not_heard'])}.")
     out.append(("p", e(text)))
     out.append(("p", e(loc)))
     return out
@@ -321,6 +341,10 @@ def method_section(ctx):
              f"{100 * g.loc[c, 'dropped'] / max(g.loc[c, 'raw'], 1):.1f}%",
              "log" if methods.get(c) == "log" else "second skimmer"]
             for c in ctx.meta["calls"] if c in g.index]
+    if not ctx.all_regions:
+        ex = ctx.meta.get("region_excluded") or {}
+        text += (f" This comparison uses {ctx.region_phrase()}, as chosen; screening still used every skimmer. "
+                 f"{n(sum(ex.values()))} screened spots from other regions were set aside.")
     out += [("h3", "2.1 Screening the spots"), ("p", e(text)),
             ("table", ["Station", "Raw spots", "Kept", "Removed", "Share removed", "Check"], rows, None)]
     return out
@@ -501,12 +525,11 @@ def signal_section(ctx, figs):
         d = ctx.fe[ctx.fe.band == band]
         for s in dict.fromkeys(d[d.rx_region == "all"].station):
             row = [band, f"<b>{e(s)}</b> vs {e(d.vs.iloc[0])}"]
-            for r in ["all"] + REGION_COLS:
+            for r in ["all"] + ctx.cols:
                 x = d[(d.station == s) & (d.rx_region == r)]
                 row.append(db(x.db.iloc[0], x.se_db.iloc[0]).replace(" dB", "") if len(x) else "–")
             rows.append(row)
-    out.append(("table", ["Band", "Station", "All", "EU", "JA", "SA", "NA-E", "NA-W"], rows,
-                [0.7, 1.5, 1, 1, 1, 1, 1, 1]))
+    out.append(("table", ["Band", "Station", "All"] + ctx.cols, rows, [0.7, 1.5] + [1] * (1 + len(ctx.cols))))
     out.append(("note", "dB relative to the band's reference, with 95% intervals. A dash means too few spots (fewer "
                         "than 30 for either station) at skimmers in that region."))
     sec = 1
@@ -599,7 +622,7 @@ def reach_section(ctx, figs):
                                        "hundred km."))
     sk = T["skimmers_by_region"]
     if len(sk):
-        cols = [c for c in ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"] if c in sk.columns]
+        cols = [c for c in ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"] if c in sk.columns and c in ctx.regions]
         order = {c: i for i, c in enumerate(ctx.meta["calls"])}
         bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
         sk = sk.assign(_b=sk.band.map(bo), _c=sk.call.map(order)).sort_values(["_b", "_c"])
@@ -632,7 +655,7 @@ def takeaways(ctx):
                           f" (rank {order.index(c) + 1} of {len(eff)}).")
             if c != vs:
                 reg = {}
-                for r in REGION_COLS:
+                for r in ctx.cols:
                     _, er = ctx.effects(band, r)
                     if c in er:
                         reg[r] = er[c][0]
@@ -643,10 +666,12 @@ def takeaways(ctx):
                               f"heading and take-off angle there first.")
             if len(bl) >= 3:
                 break
-        if c in tot.index and len(tot) > 1:
+        if c in tot.index and len(tot) > 1 and ctx.eu:
             rk = int(tot.eu_skimmers.rank(ascending=False, method="min")[c])
             bl.append(f"Heard by {n(tot.loc[c, 'skimmers'])} skimmers, {n(tot.loc[c, 'eu_skimmers'])} in Europe "
                       f"(rank {rk} of {len(tot)} for Europe).")
+        elif c in tot.index:
+            bl.append(f"Heard by {n(tot.loc[c, 'skimmers'])} skimmers in the regions chosen.")
         if c in op.index:
             bl.append(f"Spotted in {op.loc[c, 'active_h']:.1f} hours; {op.loc[c, 'silent_h']:.1f} hours had no spot "
                       f"for over 30 minutes at a time.")
@@ -684,7 +709,9 @@ def appendices(ctx):
         f"<b>Data.</b> RBN raw daily files for {e(joinand(days))} (reversebeacon.net): {e(ctx.meta['mode'])} spots "
         f"of {e(joinand(ctx.meta['calls']))} from {hz(ctx.start)} {ctx.start:%-d %b} to "
         f"{hz(ctx.end - pd.Timedelta(minutes=1))} {ctx.end - pd.Timedelta(minutes=1):%-d %b}, "
-        f"{n(ctx.meta['spots_kept'] + ctx.meta['spots_dropped'])} raw and {n(ctx.meta['spots_kept'])} after screening. "
+        f"{n(ctx.meta['spots_kept'] + ctx.meta['spots_dropped'] + sum((ctx.meta.get('region_excluded') or {}).values()))} raw and "
+        f"{n(ctx.meta['spots_kept'])} after screening" +
+        (f" and limiting to {e(ctx.region_phrase())}" if ctx.region_phrase() else "") + ". "
         f"Skimmer locations come from the RBN node list (Maidenhead grid); {grid_share:.0f}% of spots are from "
         f"skimmers with a known grid. Regions are by skimmer continent, with North America split at 100°W and Japan "
         f"separated from the rest of Asia.",

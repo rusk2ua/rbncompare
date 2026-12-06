@@ -220,6 +220,11 @@ def new_job(user, ev):
     if len(set(calls)) != len(calls):
         raise HttpError(400, "each call sign once, please")
     fmts = [f for f in FORMATS if f in (b.get("formats") or [])]
+    import analysis
+    want = b.get("regions")
+    regions = list(analysis.REGIONS) if want is None else [r for r in analysis.REGIONS if r in want]
+    if not regions:
+        raise HttpError(400, "choose at least one skimmer region")
     if not fmts:
         raise HttpError(400, "choose at least one output")
     try:
@@ -231,6 +236,7 @@ def new_job(user, ev):
     now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
     job = {"pk": f"USER#{user['sub']}", "sk": f"JOB#{now.isoformat()}Z#{jid}", "id": jid, "status": "queued",
            "contest": c["id"], "contest_name": c["name"], "stations": stations, "formats": fmts,
+           "regions": regions,
            "created": now.isoformat() + "Z", "expires": int(time.time()) + RETENTION_DAYS * 86400}
     db.put(json.loads(json.dumps(job), parse_float=Decimal))   # DynamoDB stores numbers as Decimal
     payload = {"action": "analyze", "user": user["sub"], "sk": job["sk"]}
@@ -245,7 +251,7 @@ def new_job(user, ev):
 
 
 def _job_public(it, urls=False):
-    out = {k: it.get(k) for k in ("id", "status", "contest", "contest_name", "formats", "created", "started",
+    out = {k: it.get(k) for k in ("id", "status", "contest", "contest_name", "formats", "regions", "created", "started",
                                   "finished", "error", "summary", "stage", "step", "steps")}
     out["calls"] = [s["call"] for s in it.get("stations", [])]
     out["expires"] = dt.datetime.fromtimestamp(int(it["expires"]), dt.UTC).strftime("%Y-%m-%d") if it.get("expires") else None

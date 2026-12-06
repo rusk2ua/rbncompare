@@ -3,6 +3,7 @@
 ## Next deploy
 
 - "Everything (zip)" download: one zip with all of a comparison's outputs and a README. Built when a job finishes; comparisons made earlier get theirs the first time their downloads are opened. Deleted with the other outputs.
+- Skimmer region selection: a new step on the form with a checkbox for each of the 8 skimmer regions, all checked by default. Unchecking regions (western North America for a US station in a DX contest, or everything but Europe for a Europe-only study) limits the comparison, the signal and reach tables and the narrative to the chosen regions. Screening and single-band detection still use every skimmer, and the report says how many spots the choice set aside. The job list shows the regions when fewer than all 8 were used.
 
 ## 2026.12.05 (locations)
 

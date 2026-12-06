@@ -109,13 +109,13 @@ def test_job_feeds_the_stats(tmp_path, monkeypatch):
     assert bg["comparisons"] == len(an) and len(bg["paths"]) > 50
 
 
-def _run(stations):
+def _run(stations, regions=None):
     import analysis
     import rbndata
     c = contests.get("cqww-cw-2026")
     calls = [s["call"] for s in stations]
     return analysis.run(c, stations, rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c),
-                        rbndata.skimmers(c), rbndata.geomag(c)[0], rbndata.variants(c, calls))
+                        rbndata.skimmers(c), rbndata.geomag(c)[0], rbndata.variants(c, calls), regions=regions)
 
 
 def _st(call, typ, lat=None, lon=None, band=None):
@@ -150,3 +150,39 @@ def test_written_report_one_station_and_unheard(tmp_path):
     r = _run([_st("K1DG", "sosb", 43.7, -71.6), _st("K2XYZ", "soab")])
     out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
     assert "K2XYZ" in out["html"].read_text() and out["pdf"].stat().st_size > 50_000
+
+
+FOUR = lambda: [_st("N2IC", "soab", 34.4, -106.1), _st("ND7K", "ms", 34.2, -111.6),  # noqa: E731
+                _st("K6LL", "sosb", 34.2, -111.6), _st("K1DG", "sosb", 43.7, -71.6)]
+
+
+def test_regions_europe_only(tmp_path):
+    """A single-region report: only European skimmers are compared; screening and band detection use all."""
+    import outputs
+    full = _run(FOUR())
+    r = _run(FOUR(), regions=["EU"])
+    k = r["tables"]["spots_kept"]
+    assert set(k.region) == {"EU"} and len(k) < len(full["tables"]["spots_kept"])
+    assert r["meta"]["spots_dropped"] == full["meta"]["spots_dropped"]          # same screening
+    assert set(r["tables"]["fixed_effects_snr"].rx_region) <= {"all", "EU"}
+    st = r["tables"]["stations"].set_index("call")
+    assert "15m, detected from spots" in st.loc["K6LL", "category"]            # detection used every skimmer
+    out = outputs.build(r, ["pdf", "html"], tmp_path, "eu")
+    html = out["html"].read_text()
+    assert "skimmers in Europe only" in html and "<th>NA-W</th>" not in html
+
+
+def test_regions_without_western_north_america():
+    r = _run(FOUR(), regions=["EU", "NA-E", "JA", "AS", "SA", "OC", "AF"])
+    assert "NA-W" not in set(r["tables"]["spots_kept"].region)
+    assert r["meta"]["region_excluded"]["NA-W"] > 0
+    import report
+    text = json.dumps([b[1:] for b in report.build(r["tables"], r["meta"], {})], default=str, ensure_ascii=False)
+    assert "not North America west of 100°W" in text
+
+
+def test_job_needs_a_region():
+    s, j = call(ev("POST", "/api/jobs", {"contest": "cqww-cw-2026", "regions": [],
+                                         "stations": [{"call": "K1DG", "category": {"type": "soab"}}],
+                                         "formats": ["pdf"]}))
+    assert s == 400 and "region" in j["error"]

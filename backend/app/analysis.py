@@ -19,6 +19,8 @@ CATEGORY_LABELS = {"soab": "Single op, all band", "sosb": "Single op, single ban
 ZONES = [0, 1000, 3000, 6000, 9000, 20001]
 ZLAB = ["<1000 km", "1000–3000 km", "3000–6000 km", "6000–9000 km", ">9000 km"]
 REGIONS = ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"]
+REGION_NAMES = {"EU": "Europe", "NA-E": "North America east of 100°W", "NA-W": "North America west of 100°W",
+                "JA": "Japan", "AS": "Asia outside Japan", "SA": "South America", "OC": "Oceania", "AF": "Africa"}
 FE_REGIONS = ["EU", "NA-E", "NA-W", "JA", "SA"]
 WEST_PFX = {"K7", "W7", "N7", "K6", "W6", "N6", "VE7", "KH6", "KL"}
 MIN_PAIRS = 10
@@ -115,9 +117,11 @@ def pairs(t, a, b, tol="10min"):
     return m
 
 
-def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None):
+def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None, regions=None):
     """stations: list of dicts {call, category {type, band}, lat, lon, position, log (DataFrame or None)}.
-    Returns {"tables": {name: DataFrame}, "meta": {...}}."""
+    regions: the skimmer regions to compare at (default all). Screening and band detection still use every
+    skimmer; only the comparison is limited. Returns {"tables": {name: DataFrame}, "meta": {...}}."""
+    regions = [r for r in REGIONS if r in (regions or REGIONS)] or list(REGIONS)
     CALLS = [s["call"] for s in stations]
     ref = CALLS[0]
     bands = [b for b in contest["bands"]]
@@ -177,6 +181,10 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None)
     T["spot_screening"] = scr
     T["spots_dropped"] = t[~t.valid][["date", "call", "band", "freq", "skimmer", "snr", "reason"]]
     t = t[t.valid].drop(columns=["reason", "check", "valid"]).reset_index(drop=True)
+    # ---------- skimmer regions chosen for the comparison ----------
+    in_regions = t.region.isin(regions)
+    region_excluded = t[~in_regions].groupby("region").size().to_dict()
+    t = t[in_regions].reset_index(drop=True)
     T["spots_kept"] = t[["date", "call", "band", "freq", "skimmer", "de_cont", "region", "grid", "km", "zone", "snr",
                          "wpm", "tx_mode"]]
     heard = [c for c in CALLS if (t.call == c).any()]
@@ -374,5 +382,6 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None)
     meta = dict(contest=contest["name"], contest_id=contest["id"], mode=contest["mode"], start=str(START),
                 end=str(END), bands=bands, calls=CALLS, reference=ref, heard=heard,
                 not_heard=[c for c in CALLS if c not in heard], spots_kept=int(len(t)),
-                spots_dropped=int(len(T["spots_dropped"])))
+                spots_dropped=int(len(T["spots_dropped"])), regions=regions,
+                region_excluded={k: int(v) for k, v in region_excluded.items()})
     return {"tables": T, "meta": meta}

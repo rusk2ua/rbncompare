@@ -303,6 +303,8 @@ async function runJob() {
   const c = currentContest();
   const stations = readStations();
   const formats = $$('#formats input:checked').map((i) => i.value);
+  const regions = $$('#regions input:checked').map((i) => i.value);
+  if (!regions.length) { out.className = 'status bad'; out.textContent = 'Choose at least one skimmer region.'; return; }
   if (!c || !c.ready) { out.className = 'status bad'; out.textContent = 'Choose a contest that has all its RBN data.'; return; }
   if (!stations.length) { out.className = 'status bad'; out.textContent = 'Enter at least one call.'; return; }
   $('#run').disabled = true;
@@ -314,7 +316,7 @@ async function runJob() {
   box.hidden = false; bar.removeAttribute('value'); stage.textContent = 'Queued…'; tick();
   const timer = setInterval(tick, 1000);
   try {
-    const j = await api('POST', '/api/jobs', {contest: c.id, stations, formats});
+    const j = await api('POST', '/api/jobs', {contest: c.id, stations, formats, regions});
     await loadJobs();
     for (let i = 0; i < 400; i++) {
       await sleep(2000);
@@ -348,6 +350,7 @@ async function loadJobs() {
     row.append(el('div', {class: 'title', text: `${j.contest_name}: ${j.calls.join(', ')}`}));
     const status = j.status === 'running' && j.stage ? `running (${j.stage.toLowerCase()})` : j.status;
     const meta = `${fmtDate(j.created)} UTC · ${status}` + (j.expires ? ` · deleted ${j.expires}` : '') +
+      (j.regions && j.regions.length < 8 ? ` · skimmers: ${j.regions.join(', ')}` : '') +
       (j.summary && j.summary.not_heard && j.summary.not_heard.length ? ` · not spotted: ${j.summary.not_heard.join(', ')}` : '');
     row.append(el('span', {class: 'meta', text: meta}));
     if (j.status === 'error') row.append(el('span', {class: 'meta bad', text: j.error || ''}));
@@ -427,6 +430,7 @@ async function start() {
   $('#add-station').addEventListener('click', () => addStation());
   $('#run').addEventListener('click', runJob);
   $('#extend').addEventListener('click', requestExtension);
+  $('#regions-all').addEventListener('click', () => $$('#regions input').forEach((i) => { i.checked = true; }));
   await loadContests();
   addStation();
   addStation();
