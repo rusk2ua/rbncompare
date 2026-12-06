@@ -222,3 +222,61 @@ def test_comparisons_say_weaker_not_quieter():
     assert report.compare("A", "B", -2.0, 0.2) == "A was 2.0 dB weaker than B"
     assert narrative._cmp(-2.0, 0.2, "A", "B") == "A was 2.0 dB weaker than B"
     assert report.compare("A", "B", 2.0, 0.2) == "A was 2.0 dB louder than B"
+
+
+def _invite(body, ip="198.51.100.7"):
+    e = {"routeKey": "POST /api/invite-requests", "body": json.dumps(body),
+         "requestContext": {"http": {"method": "POST", "sourceIp": ip}}}   # no authorizer: anyone may ask
+    r = api.handle(e)
+    return r["statusCode"], json.loads(r["body"])
+
+
+@pytest.fixture
+def fresh_db(monkeypatch):
+    monkeypatch.setattr(db, "_mem", {})
+    sent = []
+    import invites
+    monkeypatch.setattr(invites, "_notify", sent.append)
+    monkeypatch.setattr("usage.save", lambda *a, **k: None)
+    return sent
+
+
+def _stored():
+    return [v for (pk, _), v in db._mem.items() if pk == "INVREQ"]
+
+
+def test_invite_request_is_stored_and_sent_to_admins(fresh_db):
+    s, j = _invite({"email": " K2XYZ@Example.com ", "call": "k2xyz", "note": "CQWW\nfan", "elapsed": 20})
+    assert s == 200 and "request has been sent" in j["message"]
+    (r,) = _stored()
+    assert (r["email"], r["call"], r["note"]) == ("k2xyz@example.com", "K2XYZ", "CQWW fan")
+    assert r["ip"] != "198.51.100.7" and r["expires"] > 0
+    assert [x["email"] for x in fresh_db] == ["k2xyz@example.com"]
+
+
+def test_invite_request_validation(fresh_db):
+    assert _invite({"email": "not-an-address", "call": "K2XYZ", "elapsed": 20})[0] == 400
+    assert _invite({"email": "a@b.com", "call": "HELLO", "elapsed": 20})[0] == 400
+    assert _invite({"email": "a@b.com, c@d.com", "call": "K2XYZ", "elapsed": 20})[0] == 400
+    assert not _stored() and not fresh_db
+
+
+def test_invite_request_bots_and_repeats_get_the_same_answer(fresh_db):
+    ok = {"email": "k2xyz@example.com", "call": "K2XYZ", "elapsed": 20}
+    assert _invite(dict(ok, website="http://spam"))[0] == 200     # hidden field filled in
+    assert _invite(dict(ok, elapsed=0.5))[0] == 200               # sent faster than a person types
+    assert not _stored()
+    assert _invite(ok)[0] == 200 and _invite(ok, ip="203.0.113.9")[0] == 200   # same address again this week
+    assert len(_stored()) == 1 and len(fresh_db) == 1
+
+
+def test_invite_request_limits(fresh_db):
+    for i in range(3):
+        assert _invite({"email": f"n{i}@example.com", "call": "K2XYZ", "elapsed": 9})[0] == 200
+    s, j = _invite({"email": "n9@example.com", "call": "K2XYZ", "elapsed": 9})
+    assert s == 429 and "this network" in j["error"]
+    import invites
+    for i in range(invites.PER_DAY - 3):
+        _invite({"email": f"m{i}@example.com", "call": "K2XYZ", "elapsed": 9}, ip=f"192.0.2.{i}")
+    s, j = _invite({"email": "last@example.com", "call": "K2XYZ", "elapsed": 9}, ip="192.0.2.250")
+    assert s == 429 and len(_stored()) == invites.PER_DAY

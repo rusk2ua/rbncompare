@@ -11,6 +11,7 @@ import uuid
 
 import contests
 import db
+import invites
 import places
 import storage
 import usage
@@ -320,6 +321,14 @@ def handle(event):
     key = (event.get("requestContext", {}).get("http", {}).get("method"), event.get("routeKey", " ").split(" ", 1)[-1])
     if key == ("POST", "/api/ping"):     # anonymous visit counter (no sign-in)
         return usage.ping(event)
+    if key == ("POST", "/api/invite-requests"):     # invitation request from the sign-in page (no sign-in)
+        try:
+            return resp(200, {"message": invites.request(body(event), event)})
+        except (HttpError, invites.Refused) as e:
+            return resp(e.status, {"error": e.message})
+        except Exception as e:
+            print(f"invite request failed: {type(e).__name__}: {e}")
+            return resp(500, {"error": "something went wrong; please try again later"})
     fn = ROUTES.get(key)
     if not fn:
         return resp(404, {"error": "not found"})

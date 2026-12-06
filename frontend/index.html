@@ -34,6 +34,24 @@
     <p>rbncompare is invite only. If you have an invitation, sign in with the email address and temporary password it
       gave you.</p>
     <button type="button" class="primary" id="signin-btn">Sign in</button>
+
+    <details id="invite-box">
+      <summary>No login? Request an invitation</summary>
+      <p>Send your email address and call sign. If the request is approved, you'll get an email with a temporary
+        password. Your address is used only for your login.</p>
+      <form id="invite-form" class="invite-form" novalidate>
+        <label>Email address
+          <input type="email" id="inv-email" autocomplete="email" maxlength="254" required></label>
+        <label>Call sign
+          <input type="text" id="inv-call" autocomplete="off" autocapitalize="characters" maxlength="20" required></label>
+        <label class="wide">Note (optional): club, contest interest, who referred you
+          <textarea id="inv-note" rows="2" maxlength="500"></textarea></label>
+        <label class="trap" aria-hidden="true">Website
+          <input type="text" id="inv-website" tabindex="-1" autocomplete="off"></label>
+        <button type="submit" class="secondary" id="inv-send">Request an invitation</button>
+      </form>
+      <p class="status" id="inv-status" role="status"></p>
+    </details>
   </section>
 
   <div id="app" hidden>

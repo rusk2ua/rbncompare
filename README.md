@@ -37,6 +37,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - Daily limits per user: 4 RBN uploads, 10 comparisons and 20 Cabrillo logs. A user can ask for 3 more comparisons for the day; this is granted automatically, at most 5 days in a row.
   - A $20/month budget alert on the `app=rbncompare` cost tag.
   - Error alarms, and a cost and usage email on the 1st of each month.
+- **Invitation requests.** People without a login can ask for one on the sign-in card ("No login? Request an invitation") with their email address, call sign and an optional note. The request is kept for 90 days and emailed to the alert address with the `./invite-user.sh` command to send. Nothing is emailed to the requester, and the page answers the same way whether or not the address already has an account. Limits: a hidden bot trap and a minimum time on the page, 3 requests a day from one network address, one a week for one email address, and 25 a day in all.
 - **Usage statistics.** A public page at `/stats/` shows visits, comparisons, users, contests, bands and skimmer regions, outputs, run times, and a map of where the compared stations were heard. The same paths, summed over every comparison, draw the home page's background.
   - Each comparison saves an anonymous record: contest, categories, outputs, run time, spots by band and region, and station-to-skimmer paths with both ends rounded to 1°. No call signs or email addresses are recorded; the user is a salted one-way hash.
   - Visits are counted by `POST /api/ping` (no sign-in); a visitor is a hash of that day's IP and browser, so visitors can't be followed from day to day.
@@ -59,6 +60,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - `report.py`: the written report (sections, narrative, tables, figures).
   - `charts.py`, `outputs.py` and `narrative.py`: the charts, the output files, and the short findings for the infographic.
   - `api.py`: the HTTP routes.
+  - `invites.py`: invitation requests from the sign-in page (the one route besides the visit counter that needs no sign-in).
   - `worker.py`: background jobs.
   - `usage.py`: anonymous usage records and the `/stats/` data.
   - `cabrillo.py`, `places.py` and `contests.py`: logs, positions and the calendar.
@@ -88,6 +90,8 @@ To invite someone (they get a temporary password by email):
 ```
 
 Add `admin` to also put them in the admins group, or `resend` if their temporary password expired.
+
+Invitation requests from the site arrive at the alert email address (confirm its SNS subscription, above), each with the command to run. Declining needs nothing: the requester isn't told.
 
 To publish calendar edits without a full redeploy:
 

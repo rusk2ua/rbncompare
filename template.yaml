@@ -290,6 +290,7 @@ Resources:
       Environment:
         Variables:
           ANALYSIS_FUNCTION: !Ref AnalysisFunction
+          ALERT_TOPIC_ARN: !If [HasAlertEmail, !Ref AlertTopic, '']
       Policies:
         - Statement:
             - Effect: Allow
@@ -315,8 +316,15 @@ Resources:
             - Effect: Allow
               Action: lambda:InvokeFunction
               Resource: !GetAtt AnalysisFunction.Arn
+            - !If
+              - HasAlertEmail
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopic
+              - !Ref AWS::NoValue
       Events:
         Ping: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/ping, Method: POST, Auth: {Authorizer: NONE}}}
+        InviteRequest: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/invite-requests, Method: POST, Auth: {Authorizer: NONE}}}
         Me: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/me, Method: GET}}
         Contests: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/contests, Method: GET}}
         Extension: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/quota/extension, Method: POST}}

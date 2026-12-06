@@ -156,6 +156,26 @@ def take(user, kind):
     count_usage(kind)
 
 
+def bump(pk, sk, cap, ttl):
+    """Add one to a counter that expires after ttl seconds; False (and no change) once it has reached cap."""
+    expires = int(time.time()) + ttl
+    if local():
+        it = _mem.setdefault((pk, sk), {"pk": pk, "sk": sk, "n": 0})
+        if it["n"] >= cap:
+            return False
+        it["n"] += 1
+        it["expires"] = expires
+        return True
+    try:
+        table().update_item(
+            Key={"pk": pk, "sk": sk}, UpdateExpression="ADD n :one SET expires = :e",
+            ConditionExpression="attribute_not_exists(n) OR n < :cap",
+            ExpressionAttributeValues={":one": 1, ":cap": cap, ":e": expires})
+        return True
+    except table().meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+
+
 def give_back(user, kind):
     """Return a quota unit (used when a request fails before doing any work)."""
     pk = f"QUOTA#{user}#{today()}"

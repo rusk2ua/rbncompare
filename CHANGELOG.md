@@ -4,6 +4,7 @@
 
 - Reports say a station was "weaker", not "quieter", when its signal was lower.
 - "New comparison" button between the Outputs card and Your comparisons: clears the stations, re-checks every skimmer region, restores the default outputs (PDF and web page) and clears the status line. The contest stays selected. Disabled while a comparison is running.
+- Invitation requests: "No login? Request an invitation" on the sign-in card takes an email address, call sign and optional note. Requests are stored for 90 days and emailed to the alert address with the invite command; nothing is sent to the requester. Abuse limits: hidden bot trap, minimum time on the page, 3 a day per network address, 1 a week per email address, 25 a day in all. New route `POST /api/invite-requests` without sign-in; the API function may now publish to the alert topic.
 
 ## 2026.12.05 (zip download, skimmer regions)
 

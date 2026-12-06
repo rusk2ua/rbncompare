@@ -22,6 +22,31 @@ async function signIn() {
   location.assign(`https://${CFG.cognitoDomain}/oauth2/authorize?${q}`);
 }
 
+// Invitation request (no sign-in). The server answers the same way for a new or a known address.
+const invShown = Date.now();
+async function requestInvite(e) {
+  e.preventDefault();
+  const out = $('#inv-status');
+  const email = $('#inv-email').value.trim();
+  const call = $('#inv-call').value.trim().toUpperCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { out.className = 'status bad'; out.textContent = 'Enter a valid email address.'; return; }
+  if (!/^(?=.*[0-9])(?=.*[A-Z])[A-Z0-9/]{3,20}$/.test(call)) { out.className = 'status bad'; out.textContent = 'Enter your call sign.'; return; }
+  $('#inv-send').disabled = true;
+  out.className = 'status'; out.textContent = 'Sending…';
+  try {
+    const r = await fetch('api/invite-requests', {method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({email, call, note: $('#inv-note').value.trim(), website: $('#inv-website').value,
+        elapsed: (Date.now() - invShown) / 1000})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `request failed (${r.status})`);
+    out.className = 'status ok'; out.textContent = j.message;
+    $('#invite-form').hidden = true;
+  } catch (err) {
+    out.className = 'status bad'; out.textContent = err.message.charAt(0).toUpperCase() + err.message.slice(1) + '.';
+    $('#inv-send').disabled = false;
+  }
+}
+
 function signOut() {
   localStorage.removeItem('tokens');
   const q = new URLSearchParams({client_id: CFG.clientId, logout_uri: REDIRECT});
@@ -431,6 +456,8 @@ async function requestExtension() {
 /* ------------------------------------------------------------------ start */
 async function start() {
   $('#signin-btn').addEventListener('click', signIn);
+  $('#invite-form').addEventListener('submit', requestInvite);
+  $('#inv-call').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s/g, ''); });
   $('#signout').addEventListener('click', signOut);
   if (!CFG.clientId) { $('#signin').hidden = false; $('#signin-btn').disabled = true; return; }
   try { await handleRedirect(); } catch (e) { /* fall through to sign in */ }
