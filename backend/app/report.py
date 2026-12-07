@@ -658,11 +658,68 @@ def cq_section(ctx, figs):
         title, text = station_paragraph(ctx, c)
         if title:
             out += [("h3", f"4.{i} {title}"), ("p", e(text))]
+    k = len([c for c in ctx.meta["calls"] if c in op.index]) + 1
     paras, _ = two_band_comparisons(ctx)
     if paras:
-        k = len([c for c in ctx.meta["calls"] if c in op.index]) + 1
         out.append(("h3", f"4.{k} Two-band running, compared"))
         out += [("p", e(x)) for x in paras]
+        k += 1
+    out += log_section(ctx, k)
+    return out
+
+
+# Reading a log against the RBN, per band with at least LOG_MIN_MINUTES of QSOs: spotted minutes at least
+# LOG_RUN_SHARE of the log's minutes look like running; at most LOG_SP_SHARE, like search and pounce.
+LOG_MIN_MINUTES, LOG_RUN_SHARE, LOG_SP_SHARE = 30, 0.8, 0.4
+
+
+def log_reading(c, g):
+    """One sentence on a station's log against its spots, band by band."""
+    run, sp, mixed = [], [], []
+    for r in g.itertuples():
+        if r.log_active_min < LOG_MIN_MINUTES:
+            continue
+        x = r.rbn_spotted_min / r.log_active_min
+        (run if x >= LOG_RUN_SHARE else sp if x <= LOG_SP_SHARE else mixed).append(r.band)
+    lm, rm = int(g.log_active_min.sum()), int(g.rbn_spotted_min.sum())
+    text = (f"{c} logged {n(g.qsos.sum())} QSOs in {lm / 60:.1f} hours with QSOs (5-minute slots) and was spotted "
+            f"calling CQ in {rm / 60:.1f} hours.")
+    if run:
+        text += (f" On {joinand(run)} the spotted time is close to the logged time, so the QSOs there were mostly "
+                 f"made running.")
+    if sp:
+        text += (f" On {joinand(sp)} most of the logged time has no spots: most likely search and pounce, or CQs the "
+                 f"skimmers didn't decode.")
+    if mixed:
+        text += f" On {joinand(mixed)} it looks like a mix of running and search and pounce."
+    return text
+
+
+def log_section(ctx, k):
+    lv = ctx.T.get("log_vs_rbn")
+    if lv is None or not len(lv):
+        return []
+    lv = lv[(lv.qsos > 0) | (lv.rbn_spotted_min > 0)]
+    if not len(lv):
+        return []
+    order = {c: i for i, c in enumerate(ctx.meta["calls"])}
+    bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
+    lv = lv.assign(_c=lv.call.map(order), _b=lv.band.map(bo)).sort_values(["_c", "_b"])
+    rows = [[f"<b>{e(r.call)}</b>", r.band, n(r.qsos), n(r.log_active_min), n(r.rbn_spotted_min),
+             f"{100 * r.rbn_spotted_min / r.log_active_min:.0f}%" if r.log_active_min else "–"]
+            for r in lv.itertuples()]
+    out = [("h3", f"4.{k} Logs compared with the RBN"),
+           ("p", "A log shows when QSOs were made, whether running or by search and pounce; the RBN shows when the "
+                 "station was heard calling CQ. Side by side, band by band, they show how much of the operating "
+                 "was running."),
+           ("table", ["Station", "Band", "QSOs", "Minutes with QSOs (log)", "Minutes spotted (RBN)",
+                      "Spotted as share of log"], rows, [1, 0.7, 0.7, 1.2, 1.2, 1.1])]
+    out.append(("note", "Minutes are 5-minute slots with at least one QSO (log) or one spot (RBN) on that band. A "
+                        "station with a log has its spots checked against it: a spot is kept only within 10 minutes "
+                        "of a logged QSO on that band, so long stretches of unanswered CQs aren't counted. Spotted "
+                        "time can still exceed logged time when CQs between QSOs fill slots with no QSO in them."))
+    for c, g in lv.groupby("call", sort=False):
+        out.append(("p", e(log_reading(c, g))))
     return out
 
 

@@ -299,3 +299,44 @@ def test_power_categories_in_the_report():
     text = _text(r)
     assert "11.8 dB louder than ND7K from power alone" in text
     assert "after allowing for power" in text
+
+
+def _k1dg_log():
+    """A made-up 15m log for K1DG: a QSO every 3 minutes through its first day of spots (running), and every 5
+    minutes from 0000Z to 0600Z on the second day, when it wasn't spotted on 15m (search and pounce)."""
+    import pandas as pd
+    import rbndata
+    c = contests.get("cqww-cw-2026")
+    sp = rbndata.spots(c, ["K1DG"])
+    sp = sp[(sp.band == "15m") & (sp.date < "2026-11-29")]
+    run = pd.date_range(sp.date.min().floor("3min"), sp.date.max(), freq="3min")
+    run = run[[((sp.date - t).abs() < pd.Timedelta(minutes=2)).any() for t in run]]
+    sandp = pd.date_range("2026-11-29 00:00", "2026-11-29 05:55", freq="5min")
+    t = run.append(sandp)
+    return pd.DataFrame({"time": t, "band": "15m", "mode": "CW", "khz": 21025.0})
+
+
+def test_log_compared_with_the_rbn(tmp_path):
+    """With a log, section 4 compares logged and spotted minutes band by band and reads them."""
+    import charts
+    import outputs
+    import report
+    k1 = _st("K1DG", "sosb", 43.7, -71.6, band="15m")
+    k1["log"] = _k1dg_log()
+    r = _run([_st("N2IC", "soab", 34.4, -106.1), k1])
+    lv = r["tables"]["log_vs_rbn"].set_index("band").loc["15m"]
+    assert lv.qsos > 100 and lv.log_active_min > lv.rbn_spotted_min > 0
+    blocks = report.build(r["tables"], r["meta"], charts.all_charts(r["tables"], r["meta"]))
+    heads = [b[1] for b in blocks if b[0] == "h3"]
+    assert any(h.startswith("4.") and h.endswith("Logs compared with the RBN") for h in heads)
+    tab = next(b for b in blocks if b[0] == "table" and "Minutes with QSOs (log)" in b[1])
+    assert [row[1] for row in tab[2]] == ["15m"] and tab[2][0][0] == "<b>K1DG</b>"
+    text = _text(r)
+    assert "K1DG logged" in text and "hours with QSOs" in text
+    out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
+    assert "Logs compared with the RBN" in out["html"].read_text()
+
+
+def test_no_log_section_without_logs():
+    r = _run(FOUR())
+    assert "Logs compared with the RBN" not in _text(r)

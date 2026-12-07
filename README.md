@@ -25,7 +25,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - a power category: high (1500 W, the default), low (100 W) or QRP (5 W) for single ops; for multi-ops, the categories the contest's rules offer that kind of multi (`multi_power` in the calendar, e.g. CQ WW Multi-Single low power, IARU HF Multi-Two low power only), otherwise high power. NAQP entries are low power. Each station is assumed to run its category's limit, and signal comparisons between different power categories also give the difference after allowing for power;
   - a location: a grid square if known (offered for every contest), otherwise an ARRL/RAC section or a state/province, as the calendar's list for that contest. The most precise location wins, from the form or the log: grid square, then section, then state. Large states and provinces span hundreds of km (Pittsburgh to Philadelphia, Buffalo to New York City), which skews distances and sunrise times.
 - **Skimmer regions.** All 8 regions (Europe, North America east and west of 100°W, Japan, Asia outside Japan, South America, Oceania, Africa) are compared by default. Unchecking some limits the comparison and the report to the rest; screening and single-band detection still use every skimmer, and the report says how many spots the choice set aside.
-- **Cabrillo logs (optional).** A log fills in the call, category (with CATEGORY-POWER) and location (its GRID-LOCATOR first, then its LOCATION section or state, then the sent exchange); the upload line says which location it found, and the report notes locations taken from a log. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. Logs are private and are deleted along with the job's outputs.
+- **Cabrillo logs (optional).** A log fills in the call, category (with CATEGORY-POWER) and location (its GRID-LOCATOR first, then its LOCATION section or state, then the sent exchange); the upload line says which location it found, and the report notes locations taken from a log. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. The report's CQ-time section then compares the log's minutes with QSOs against the minutes the RBN spotted the station, band by band, as a guide to how much was running and how much search and pounce (the log itself can't tell: Cabrillo has no run/S&P field). Logs are private and are deleted along with the job's outputs.
 - **Outputs:**
   - PDF report, written in the layout of the CQWW CW 2026 study (short version, stations, screening, conditions, CQ time, signal by band and region, reach with the share of active skimmers per band, takeaways, caveats, appendices), with maps of where each station was heard and of who was louder at each skimmer;
   - the same report as a self-contained HTML page, where the two maps are interactive: pick the station, band, pair and hour, step through the contest hour by hour with night and the gray line shaded, and hover a skimmer for its details;
@@ -43,6 +43,10 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - Each comparison saves an anonymous record: contest, categories, outputs, run time, spots by band and region, and station-to-skimmer paths with both ends rounded to 1°. No call signs or email addresses are recorded; the user is a salted one-way hash.
   - Visits are counted by `POST /api/ping` (no sign-in); a visitor is a hash of that day's IP and browser, so visitors can't be followed from day to day.
   - A stats function compacts the records by day and publishes `stats/data.json` and `stats/bg.json` every hour.
+
+## Methodology
+
+Stations are compared where the same skimmer heard them on the same band at nearly the same time, so the skimmer's antenna, noise and distance cancel out. Spots are screened for busted calls (a second skimmer, or the station's log), CQ time is measured from 5-minute slots with spots, and signal is compared with paired SNR differences and a fixed-effects model. [docs/METHODOLOGY.md](docs/METHODOLOGY.md) has the details: every step and threshold, how a Cabrillo log is used, the known limitations, and where each number is in the Excel and CSV downloads. Comments and suggestions are welcome as GitHub issues.
 
 ## Layout
 
@@ -67,6 +71,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - `usage.py`: anonymous usage records and the `/stats/` data.
   - `cabrillo.py`, `places.py` and `contests.py`: logs, positions and the calendar.
 - `frontend/`: the static site (plain HTML, CSS and JS; no libraries). `config.js` is written by `deploy.sh`. `paths.js` draws the path map for the background and `/stats/`.
+- `docs/METHODOLOGY.md`: how the comparison works, in detail.
 - `tests/`: unit tests, plus an end-to-end test that runs a full five-station job on the CQWW CW 2026 data.
 
 ## Deploy

@@ -385,3 +385,17 @@ def test_land_mask():
     assert at(42.5, -75) and at(23, 10) and at(-25, 134) and at(-85, 0)  # New York, Sahara, Australia, Antarctica
     assert not at(35, -40) and not at(0, -150) and not at(42, 50.5)  # Atlantic, Pacific, Caspian Sea
     assert 0.25 < m.mean() < 0.4
+
+
+def test_log_reading():
+    """Spotted time close to logged time reads as running; little spotted time as search and pounce."""
+    import pandas as pd
+
+    import report
+    g = pd.DataFrame({"band": ["40m", "20m", "15m", "10m"], "qsos": [300, 200, 150, 5],
+                      "log_active_min": [600, 300, 200, 10], "rbn_spotted_min": [560, 60, 120, 0]})
+    s = report.log_reading("K2XYZ", g)
+    assert s.startswith("K2XYZ logged 655 QSOs in 18.5 hours with QSOs")
+    assert "On 40m the spotted time is close to the logged time" in s
+    assert "On 20m most of the logged time has no spots" in s and "On 15m it looks like a mix" in s
+    assert "10m" not in s  # under 30 minutes of QSOs: not read

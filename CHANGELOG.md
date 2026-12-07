@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.07 (logs compared with the RBN)
+
+- When a Cabrillo log is supplied, section 4 (CQ time) gains "Logs compared with the RBN": per station and band, QSOs, minutes with QSOs in the log and minutes spotted by the RBN (5-minute slots), with the spotted share of the logged time. A sentence reads each band: spotted time at least 80% of the logged time looks like running, at most 40% like search and pounce (or CQs the skimmers didn't decode), in between a mix; bands with under 30 minutes of QSOs aren't read. A note explains that a logged station's spots are kept only within 10 minutes of a QSO on that band, so long unanswered CQ stretches aren't counted. Until now this comparison was only in the Excel and CSV downloads (`log_vs_rbn`).
+- New `docs/METHODOLOGY.md`: the method in detail (data, screening, CQ time, logs, signal, reach, power, conditions, maps, known limitations, and where each table is), linked from a short Methodology section in the README.
+
 ## 2026.12.07 (maps on iPhone)
 
 - The two map figures in the HTML report now also carry the static map from the PDF. An iPhone opens a downloaded HTML report in the Files preview, which runs no JavaScript, so the interactive maps came out blank there; that preview (and any viewer without scripts, or a script error) now shows the static map with a note to open the page in a web browser. The HTML report is about 0.9 MB larger.
