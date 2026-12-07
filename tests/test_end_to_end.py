@@ -146,11 +146,14 @@ def test_written_report_follows_the_study_layout(tmp_path):
     assert figkeys.index("reach") < figkeys.index("map_reach") < figkeys.index("distance")
     out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
     page = out["html"].read_text()
+    import re
     assert out["pdf"].stat().st_size > 200_000 and "Figure 9." in page
     # The web page has the maps as interactive figures (with their data once); the PDF has them as pictures.
     assert page.count("class='mapfig'") == 2 and page.count("id='rbnmap-data'") == 1
     assert "data-kind='reach'" in page and "data-kind='louder'" in page and "Natural Earth" in page
-    import re
+    # Where scripts don't run (an iPhone's Files preview), each map figure still shows the static picture.
+    for fig in re.findall(r"<figure class='mapfig'.*?</figure>", page, re.S):
+        assert "<img class='mapstatic'" in fig and "data:image/png;base64," in fig
     nums = [int(x) for x in re.findall(r"Figure (\d+)\.", page)]
     assert nums == list(range(1, len(figkeys) + 1))
 

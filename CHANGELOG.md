@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.07 (maps on iPhone)
+
+- The two map figures in the HTML report now also carry the static map from the PDF. An iPhone opens a downloaded HTML report in the Files preview, which runs no JavaScript, so the interactive maps came out blank there; that preview (and any viewer without scripts, or a script error) now shows the static map with a note to open the page in a web browser. The HTML report is about 0.9 MB larger.
+
 ## 2026.12.07 (maps)
 
 - Maps in the report. Both are drawn on an azimuthal equidistant projection centered on the reference station, so a straight line from the center is the beam heading and the rings are the distance zones used in the distance chart.

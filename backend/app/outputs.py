@@ -182,7 +182,7 @@ def build_html(T, meta, figs, path):
                          "</tbody></table>")
         elif k == "fig" and b[1] in figs and assets and b[1] in maps.INTERACTIVE:
             fig_no += 1
-            parts.append(maps.widget(maps.INTERACTIVE[b[1]], fig_no, b[3] if len(b) > 3 else b[2]))
+            parts.append(maps.widget(maps.INTERACTIVE[b[1]], fig_no, b[3] if len(b) > 3 else b[2], figs[b[1]][0]))
         elif k == "fig" and b[1] in figs:
             fig_no += 1
             png = figs[b[1]][0]

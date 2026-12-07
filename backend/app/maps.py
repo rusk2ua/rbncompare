@@ -354,7 +354,9 @@ def static_louder(T, meta):
 
 # ------------------------------------------------------------------ interactive (HTML)
 CSS = """
-.mapfig{margin:22px 0}.mapctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;margin:0 0 8px}
+.mapfig{margin:22px 0}.mapfig:not(.live) .mapctl,.mapfig:not(.live) .mapsum,.mapfig:not(.live) .mapbox,
+.mapfig:not(.live) .maplegend,.mapfig:not(.live) .maphow{display:none}.mapfig.live .mapstatic{display:none}
+img.mapstatic{max-width:100%;height:auto;border:1px solid #ebeae5;border-radius:6px;background:#fff}.mapctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;margin:0 0 8px}
 .mapctl label{display:flex;gap:6px;align-items:center}.mapctl select,.mapctl button{font:inherit;font-size:13px;
 padding:3px 6px;border:1px solid #c9c8c2;border-radius:6px;background:#fff;color:inherit}
 .mapctl button{cursor:pointer;min-width:74px}.mapctl input[type=range]{width:min(320px,60vw)}
@@ -528,20 +530,29 @@ function Map(fig){
   svg.addEventListener('pointerleave',()=>{tip.hidden=true;hi.forEach(d=>d.c.classList.remove('hi'))});
   land.addEventListener('load',base);window.addEventListener('resize',base);dark.addEventListener('change',draw);
   draw()}
-document.querySelectorAll('.mapfig').forEach(Map);
+document.querySelectorAll('.mapfig').forEach(f=>{try{f.classList.add('live');Map(f)}catch(e){
+  f.classList.remove('live');console.error('map',e)}});
 })();
 """
 
 
-def widget(kind, fig_no, caption):
-    """One interactive map figure; page_assets() supplies the data, CSS and script once per page."""
+def widget(kind, fig_no, caption, png=None):
+    """One interactive map figure; page_assets() supplies the data, CSS and script once per page. png: the static
+    map, shown until the script has drawn the interactive one, and instead of it where scripts don't run (an iPhone
+    opens a downloaded page in the Files preview, which runs no JavaScript) or the script fails."""
     how = ("Choose a station, band and hour; Play steps through the contest hour by hour with night shaded. "
            "Hover or tap a dot for the skimmer." if kind == "reach" else
            "Choose a band and a pair of stations. Hover or tap a dot for the skimmer.")
-    return (f"<figure class='mapfig' data-kind='{kind}'><div class='mapctl'></div><p class='mapsum'></p>"
+    static = ""
+    if png:
+        static = (f"<img class='mapstatic' alt='{html.escape(caption, quote=True)}' "
+                  f"src='data:image/png;base64,{base64.b64encode(png).decode()}'>"
+                  "<p class='note mapstatic'>Open this page in a web browser to explore the map: the picture above "
+                  "is the fixed version from the PDF.</p>")
+    return (f"<figure class='mapfig' data-kind='{kind}'>{static}<div class='mapctl'></div><p class='mapsum'></p>"
             f"<div class='mapbox'><canvas aria-hidden='true'></canvas><svg role='img' "
             f"aria-label='{html.escape(caption, quote=True)}'></svg><div class='maptip' hidden></div></div>"
-            f"<div class='maplegend'></div><figcaption>Figure {fig_no}. {caption} {how}</figcaption></figure>")
+            f"<div class='maplegend'></div><figcaption>Figure {fig_no}. {caption} <span class='maphow'>{how}</span></figcaption></figure>")
 
 
 def page_assets(T, meta):

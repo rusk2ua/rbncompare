@@ -130,7 +130,7 @@ Each contest entry has these fields:
   - Ingest of the real 28–29 Nov 2026 RBN files: 8.0 M and 7.9 M CW/RTTY spots, about 10 s each, peak memory about 2.3 GB.
   - The analysis reproduces the published CQWW CW 2026 fixed-effects results exactly.
   - All five outputs build. The PDF, infographic and charts were inspected.
-  - The interactive maps were tried in a desktop and a phone-sized browser, in light and dark mode, on the four-station CQWW CW sample (2026-12-07). Not tried in Safari or Firefox; they need a browser from the last few years.
+  - The interactive maps were tried in a desktop and a phone-sized browser, in light and dark mode, on the four-station CQWW CW sample (2026-12-07). Firefox and Brave on the Mac checked by Rus. On an iPhone a downloaded report opens in the Files preview, which runs no scripts, so the maps show as the static pictures there; Safari itself not yet tried.
   - The unit and end-to-end tests pass. They cover the API, quotas, Cabrillo upload, the job, downloads and delete.
   - The SAM template validates, and the container image builds.
 - **Calendar.** The dates and exchanges were read from each sponsor's rules on 2026-12-05. For ARRL DX, Sweepstakes and IARU HF the pages give only the rule ("third full weekend…"), so those dates are computed from the rule, and a test checks them.
