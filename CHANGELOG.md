@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (share of active skimmers)
+
+- Share of active skimmers: reach now shows, beside the raw skimmer counts, the share of the skimmers active on each band that heard each station ("heard by 62% of the skimmers active on 40 m"). Raw counts depend on how many skimmers a band has, so they can't be compared across bands; the share can. It is shown overall in a new "Share of active" column of the skimmers-by-region table and by continent in a new table, counted over the hours each station was heard on the band by at least 2 skimmers. The RBN counts active skimmers by continent, so a continent appears only when all its regions were chosen. New table `skimmer_share` in the Excel and CSV downloads. Existing numbers are unchanged. Prompted by a user's question about skimmer populations on each band.
+
 ## 2026.12.07 (two-band running, 2BSIQ wording)
 
 - deploy.sh asks you to confirm the alert email subscription only while it is still pending; once confirmed it says where alerts and invitation requests go.

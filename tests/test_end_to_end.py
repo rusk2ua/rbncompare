@@ -229,3 +229,23 @@ def test_multi_transmitter_entries_are_not_called_2bsiq():
     assert "As a multi-transmitter entry it would be expected to run two or more bands at once" in text
     assert "ran two bands at once (2BSIQ)" not in text and "one run signal" not in text
     assert "N2IC ran two bands at once while ND7K was spotted on one band only" in text
+
+
+def test_share_of_active_skimmers_by_band():
+    """Raw skimmer counts can't be compared across bands; the share of skimmers active on the band can."""
+    r = _run(FOUR())
+    sh = r["tables"]["skimmer_share"]
+    assert {"EU", "NA", "All"} <= set(sh.continent)
+    assert ((sh.share_pct >= 0) & (sh.share_pct <= 100)).all() and (sh.heard <= sh.active).all()
+    a = sh[(sh.call == "N2IC") & (sh.band == "40m")].set_index("continent")
+    assert a.loc["All", "heard"] == a.drop("All").heard.sum() and a.loc["All", "active"] == a.drop("All").active.sum()
+    # the raw counts are left as they were
+    assert len(r["tables"]["skimmers_by_region"]) and "share_pct" not in r["tables"]["skimmers_by_region"]
+    text = _text(r)
+    assert "Share of active skimmers" in text and "Share of active" in text
+
+
+def test_share_of_active_skimmers_needs_whole_continents():
+    """Active skimmers are counted by continent: with only eastern North America chosen, NA has no share."""
+    sh = _run(FOUR(), regions=["EU", "NA-E"])["tables"]["skimmer_share"]
+    assert set(sh.continent) == {"EU", "All"}

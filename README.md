@@ -26,7 +26,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
 - **Skimmer regions.** All 8 regions (Europe, North America east and west of 100°W, Japan, Asia outside Japan, South America, Oceania, Africa) are compared by default. Unchecking some limits the comparison and the report to the rest; screening and single-band detection still use every skimmer, and the report says how many spots the choice set aside.
 - **Cabrillo logs (optional).** A log fills in the call, category and location (its GRID-LOCATOR first, then its LOCATION section or state, then the sent exchange); the upload line says which location it found, and the report notes locations taken from a log. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. Logs are private and are deleted along with the job's outputs.
 - **Outputs:**
-  - PDF report, written in the layout of the CQWW CW 2026 study (short version, stations, screening, conditions, CQ time, signal by band and region, reach, takeaways, caveats, appendices);
+  - PDF report, written in the layout of the CQWW CW 2026 study (short version, stations, screening, conditions, CQ time, signal by band and region, reach with the share of active skimmers per band, takeaways, caveats, appendices);
   - the same report as a self-contained HTML page;
   - Excel workbook (every table);
   - CSV tables (zip);

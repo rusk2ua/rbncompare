@@ -31,6 +31,41 @@ MIN_PAIRS = 10
 TWO_BAND_ACTIVE_BINS = 6
 
 
+# The RBN's count of active skimmers (those spotting anyone calling CQ) is by continent and hour. A continent's share
+# is shown only when every region in it was chosen; the hours counted are those in which the station was heard on
+# the band by at least SHARE_MIN_SKIMMERS skimmers, so a stray spot doesn't count as an hour on the band.
+CONTINENT_REGIONS = {"EU": ["EU"], "NA": ["NA-E", "NA-W"], "AS": ["JA", "AS"], "SA": ["SA"], "OC": ["OC"],
+                     "AF": ["AF"]}
+SHARE_MIN_SKIMMERS = 2
+
+
+def skimmer_share(t, cond, regions):
+    """Share of the skimmers active on a band that heard the station, per call, band and continent (plus "All"):
+    summed over the hours the station was on the band, skimmers that heard it / skimmers active. Unlike raw skimmer
+    counts this can be compared across bands, which have very different numbers of skimmers."""
+    cols = ["call", "band", "continent", "hours", "heard", "active", "share_pct"]
+    conts = [k for k, rs in CONTINENT_REGIONS.items() if all(r in regions for r in rs) and f"skimmers_{k}" in cond]
+    if not conts or not len(t):
+        return pd.DataFrame(columns=cols)
+    heard = t[t.de_cont.isin(conts)].groupby(["call", "band", "hour", "de_cont"]).skimmer.nunique().unstack(
+        fill_value=0).reindex(columns=conts, fill_value=0)
+    heard = heard[heard.sum(axis=1) >= SHARE_MIN_SKIMMERS].reset_index()
+    act = cond[["hour", "band"] + [f"skimmers_{k}" for k in conts]].rename(columns=lambda x: x.replace("skimmers_", ""))
+    m = heard.merge(act, on=["hour", "band"], how="inner", suffixes=("", "_act"))
+    rows = []
+    for (c, b), g in m.groupby(["call", "band"], sort=False):
+        for k in conts + ["All"]:
+            ks = conts if k == "All" else [k]
+            h = g[ks].sum(axis=1)
+            a = g[[f"{x}_act" for x in ks]].sum(axis=1)
+            # A skimmer can hear the station in an hour it spotted no other CQ; never count more than were active.
+            h, a = h[a > 0], a[a > 0]
+            hh, aa = int(h.clip(upper=a).sum()), int(a.sum())
+            if aa:
+                rows.append((c, b, k, int(len(a)), hh, aa, round(100 * hh / aa, 1)))
+    return pd.DataFrame(rows, columns=cols)
+
+
 def category_label(cat):
     lab = CATEGORY_LABELS.get(cat.get("type"), cat.get("type", ""))
     if cat.get("type") == "sosb":
@@ -376,6 +411,7 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
         share = reach.merge(c2[["hour", "band", "skimmers_EU"]], on=["hour", "band"], how="left")
         share["eu_share_pct"] = (100 * share.eu_skimmers / share.skimmers_EU.replace(0, np.nan)).round(1)
         T["hourly_eu_share"] = share
+    T["skimmer_share"] = skimmer_share(t, c2, regions)
     T["geomagnetic"] = geomag
 
     # ---------- 9. logs ----------

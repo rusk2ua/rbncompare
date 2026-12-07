@@ -735,9 +735,50 @@ def reach_section(ctx, figs):
         order = {c: i for i, c in enumerate(ctx.meta["calls"])}
         bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
         sk = sk.assign(_b=sk.band.map(bo), _c=sk.call.map(order)).sort_values(["_b", "_c"])
-        rows = [[f"<b>{e(r.call)}</b>", r.band] + [n(r[c]) for c in cols] for _, r in sk.iterrows()]
-        out.append(("table", ["Station", "Band"] + [{"AS": "Asia"}.get(c, c) for c in cols], rows, None))
-        out.append(("note", "Distinct skimmers over the whole contest, by region."))
+        sh = T.get("skimmer_share")
+        allsh = {} if sh is None or not len(sh) else \
+            sh[sh.continent == "All"].set_index(["call", "band"]).share_pct.to_dict()
+        rows = [[f"<b>{e(r.call)}</b>", r.band] + [n(r[c]) for c in cols] +
+                ([pct(allsh.get((r.call, r.band)))] if allsh else []) for _, r in sk.iterrows()]
+        out.append(("table", ["Station", "Band"] + [{"AS": "Asia"}.get(c, c) for c in cols] +
+                    (["Share of active"] if allsh else []), rows, None))
+        out.append(("note", "Distinct skimmers over the whole contest, by region. Raw counts can't be compared "
+                            "across bands, which have very different numbers of skimmers." +
+                            (" “Share of active” can: the share of the skimmers active on that band that heard the "
+                             "station, in the hours it was there (see below)." if allsh else "")))
+    out += share_table(ctx)
+    return out
+
+
+def pct(x):
+    return "–" if x is None or pd.isna(x) else f"{x:.0f}%"
+
+
+def share_table(ctx):
+    """Share of active skimmers by band and continent: comparable across bands, unlike raw skimmer counts."""
+    import analysis
+    sh = ctx.T.get("skimmer_share")
+    if sh is None or not len(sh):
+        return []
+    conts = [k for k in analysis.CONTINENT_REGIONS if k in set(sh.continent)] + ["All"]
+    v = sh.set_index(["call", "band", "continent"]).share_pct.to_dict()
+    hrs = sh[sh.continent == "All"].set_index(["call", "band"]).hours.to_dict()
+    order = {c: i for i, c in enumerate(ctx.meta["calls"])}
+    bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
+    keys = sorted(hrs, key=lambda k: (bo.get(k[1], 99), order.get(k[0], 99)))
+    rows = [[f"<b>{e(c)}</b>", b, n(hrs[(c, b)])] + [pct(v.get((c, b, k))) for k in conts] for c, b in keys]
+    names = {"EU": "Europe", "NA": "N. America", "AS": "Asia", "SA": "S. America", "OC": "Oceania", "AF": "Africa"}
+    out = [("h3", "Share of active skimmers"),
+           ("p", e("Some bands have far more skimmers than others, so a count like “180 skimmers on 20 m, 90 on "
+                   "80 m” mixes the station's signal with how many skimmers were listening. Dividing by the skimmers "
+                   "active on the band in the same hours removes that: the table shows the share of them that heard "
+                   "each station, which can be compared across bands and continents.")),
+           ("table", ["Station", "Band", "Hours"] + [names[k] if k in names else k for k in conts], rows, None),
+           ("note", f"Skimmers that heard the station ÷ skimmers active (spotting anyone calling CQ) on the same "
+                    f"band and continent, summed over the hours the station was heard there by at least "
+                    f"{analysis.SHARE_MIN_SKIMMERS} skimmers. “All” is over the continents shown, so it is weighted "
+                    f"toward continents with many skimmers. The RBN counts active skimmers by continent, so a "
+                    f"continent appears only when all its regions were chosen.")]
     return out
 
 
@@ -802,6 +843,7 @@ def caveats(ctx):
 
 
 def appendices(ctx):
+    import analysis
     T = ctx.T
     sb = T["station_band_summary"]
     order = {c: i for i, c in enumerate(ctx.meta["calls"])}
@@ -839,6 +881,11 @@ def appendices(ctx):
         "least half of those bins had spots on two or more bands, and a one-band hour when at most one did. Two-band "
         "hours are expected of single-op all-band entries (2BSIQ) and of M/2 and M/M, and are compared only between "
         f"entries of the same kind less than {NEAR_KM:,} km apart, where propagation is much the same.",
+        "<b>Share of active skimmers.</b> For each hour, station, band and continent, the skimmers that heard the "
+        "station divided by the skimmers active on that band and continent (those that spotted anyone calling CQ "
+        "that hour, from the full RBN day), summed over the hours the station was heard on the band by at least "
+        f"{analysis.SHARE_MIN_SKIMMERS} skimmers. A skimmer that heard the station is never counted beyond the "
+        "number active. Raw counts are unchanged; this measure sits beside them.",
         f"<b>Conditions and rules.</b> Geomagnetic data: {e(ctx.meta.get('geomag_source') or 'not available')}. "
         f"Contest period from the sponsor's rules (the rbncompare calendar).",
         f"<b>Tables.</b> Every table is in the Excel and CSV downloads. Generated by {e(SITE)}.",
