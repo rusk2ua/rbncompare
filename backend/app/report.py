@@ -67,6 +67,90 @@ def cat_type(label):
     return "other"
 
 
+# Two-band running is expected of single-op all-band entries (2BSIQ) and of M/2 and M/M; stations closer than this
+# share propagation closely enough that a difference in their two-band hours points to the station or the operators.
+NEAR_KM = 1000
+TWO_BAND_CAUSES = {
+    "soab": "the station (a second radio or antenna that couldn't run the other open band) or the operator "
+            "(fatigue, or a choice to stay on one band)",
+    "multi": "the station (hardware that couldn't run two open bands at once) or staffing (often the quietest "
+             "overnight hours)",
+}
+
+
+def hour_ranges(hours, limit=4):
+    """'Sat 0300Z–0600Z, Sun 0100Z–0200Z' for a set of hours; the longest `limit` runs if there are more."""
+    runs = []
+    for h in sorted(pd.Timestamp(x) for x in hours):
+        if runs and h - runs[-1][1] == pd.Timedelta(hours=1):
+            runs[-1][1] = h
+        else:
+            runs.append([h, h])
+    more = len(runs) > limit
+    if more:
+        runs = sorted(sorted(runs, key=lambda r: r[0] - r[1])[:limit])
+    txt = [f"{day(a)[:3]} {hz(a)}–{hz(b + pd.Timedelta(hours=1))}" for a, b in runs]
+    return ", ".join(txt) + (" and others" if more else "")
+
+
+def two_band_hours(ctx, c):
+    """{'two': [...], 'some': [...], 'one': [...]} hours on the air, from the two_band_hourly table."""
+    tb = ctx.T.get("two_band_hourly")
+    out = {"two": [], "some": [], "one": []}
+    if tb is None or not len(tb):
+        return out
+    for r in tb[tb.call == c].itertuples():
+        if r.status in out:
+            out[r.status].append(r.hour)
+    return out
+
+
+def two_band_comparisons(ctx):
+    """Paragraphs comparing two-band hours of nearby stations of the same class (SOAB with SOAB, M/2 or M/M with
+    M/2 or M/M). Only nearby stations: elsewhere propagation differs too much to tell anything apart."""
+    import itertools
+    import analysis
+    st = ctx.T["stations"].set_index("call")
+    cls = {c: ctx.cat.get(c) for c in ctx.calls if ctx.cat.get(c) in TWO_BAND_CAUSES}
+    tb = ctx.T.get("two_band_hourly")
+    if tb is None or not len(tb):
+        return [], []
+    status = tb.pivot_table(index="hour", columns="call", values="status", aggfunc="first")
+    paras, short = [], []
+    for a, b in itertools.combinations(cls, 2):
+        if cls[a] != cls[b] or a not in status or b not in status:
+            continue
+        la, lo, lb, ob = st.loc[a, "lat"], st.loc[a, "lon"], st.loc[b, "lat"], st.loc[b, "lon"]
+        if any(pd.isna(x) for x in (la, lo, lb, ob)):
+            continue
+        d = analysis.km(la, lo, lb, ob)
+        if d > NEAR_KM:
+            continue
+        x = status[[a, b]].dropna()
+        x = x[x[a].isin(["two", "some", "one"]) & x[b].isin(["two", "some", "one"])]
+        if len(x) < 3:
+            continue
+        what = "2BSIQ" if cls[a] == "soab" else "two bands at once"
+        text = [f"{a} and {b} were {n(d)} km apart, so they had much the same propagation; both were on the air "
+                f"in {plural(len(x), 'hour')}."]
+        for p_, q in ((a, b), (b, a)):
+            adv = x.index[(x[p_] == "two") & (x[q] == "one")]
+            if len(adv) >= 2:
+                text.append(f"In {plural(len(adv), 'hour')} {p_} ran {what} while {q} was spotted on one band only "
+                            f"({hour_ranges(adv)}): an advantage to {p_} that propagation doesn't explain, more likely "
+                            f"{TWO_BAND_CAUSES[cls[a]]} at {q}.")
+                short.append(f"{p_} ran {what} for {plural(len(adv), 'hour')} while nearby {q} was on one band.")
+        both = x.index[(x[a] == "one") & (x[b] == "one")]
+        if len(both) >= 2:
+            text.append(f"In {plural(len(both), 'hour')} both were on one band only ({hour_ranges(both)}), which "
+                        f"points to propagation: probably only one band was open enough to run.")
+        if len(text) == 1:
+            text.append(f"Their two-band hours lined up: neither ran {what} for more than an hour while the other "
+                        f"was on one band.")
+        paras.append(" ".join(text))
+    return paras, short
+
+
 class Ctx:
     def __init__(self, T, meta):
         self.T, self.meta = T, meta
@@ -251,6 +335,7 @@ def short_version(ctx):
                          f"({op.loc[c, 'pct_spots_other_band_within_2min']:.0f}% of its spots had a spot on another "
                          f"band within two minutes): the signature of 2BSIQ, the SO2R technique of running on two bands "
                          f"at once.")
+        text += "".join(f" {e(x)}" for x in two_band_comparisons(ctx)[1])
         sil = T["silences"]
         if len(sil):
             s = sil.loc[sil.minutes.idxmax()]
@@ -430,7 +515,7 @@ def station_paragraph(ctx, c):
         title = f"{c}: {b} only"
     elif typ == "soab" and o.pct_spots_other_band_within_2min >= 20:
         title = f"{c}: two radios, two bands"
-    elif typ in ("ms", "multi") and two < 10:
+    elif typ == "ms" and two < 10:
         title = f"{c}: one run signal, all weekend" if o.active_h >= 0.75 * ctx.hours else f"{c}: one run signal"
     else:
         title = f"{c}: {o.active_h:.0f} hours on {plural(len(bands), 'band')}"
@@ -449,7 +534,25 @@ def station_paragraph(ctx, c):
         s.append(f"{o.pct_spots_other_band_within_2min:.0f}% of its spots had a spot on another band within two "
                  f"minutes and {two:.0f}% of its spotted minutes had spots on two bands: CQs alternating between two "
                  f"bands, the signature of 2BSIQ (SO2R running on two bands at once).")
-    elif typ in ("ms", "multi"):
+    hrs = two_band_hours(ctx, c)
+    on = sum(len(v) for v in hrs.values())
+    if typ in TWO_BAND_CAUSES and on and len(bands) > 1:
+        some = f", and partly in {len(hrs['some'])} more" if hrs["some"] else ""
+        if typ == "soab":
+            s.append(f"Hour by hour, it ran two bands at once (2BSIQ) in {len(hrs['two'])} of the {on} hours it was "
+                     f"on the air{some}.")
+        else:
+            s.append(f"As a multi-transmitter entry it would be expected to run two or more bands at once; it did in "
+                     f"{len(hrs['two'])} of the {on} hours it was on the air{some}.")
+        if len(hrs["one"]) >= 2:
+            why = ("2BSIQ is now the norm for competitive single ops, so one-band hours usually mean only one band "
+                   "was open enough to run, a station limit or a tired operator" if typ == "soab" else
+                   "for a multi-op that usually means propagation supported only one band, the station couldn't run "
+                   "two open bands at once, or staffing was thin")
+            s.append(f"It was spotted on one band only in {plural(len(hrs['one']), 'hour')} "
+                     f"({hour_ranges(hrs['one'])}); {why}. The RBN alone can't tell which; a nearby station of the "
+                     f"same kind can.")
+    if typ == "ms":
         s.append(f"Only {two:.1f}% of its spotted minutes show two bands, so the run signal almost always sat on one "
                  f"band at a time." if two < 10 else
                  f"{two:.1f}% of its spotted minutes show spots on two bands.")
@@ -502,6 +605,11 @@ def cq_section(ctx, figs):
         title, text = station_paragraph(ctx, c)
         if title:
             out += [("h3", f"4.{i} {title}"), ("p", e(text))]
+    paras, _ = two_band_comparisons(ctx)
+    if paras:
+        k = len([c for c in ctx.meta["calls"] if c in op.index]) + 1
+        out.append(("h3", f"4.{k} Two-band running, compared"))
+        out += [("p", e(x)) for x in paras]
     return out
 
 
@@ -727,7 +835,10 @@ def appendices(ctx):
         "spot of station A. Summaries need at least 10 pairs.",
         "<b>Time measures.</b> Hours with spots count 5-minute bins with at least one spot. Silences are gaps of more "
         "than 30 minutes with no spot on any band. Band segments are built per band, ending at a gap of more than 15 "
-        "minutes.",
+        "minutes. An hour is on the air with spots in at least 6 of its 5-minute bins; it is a two-band hour when at "
+        "least half of those bins had spots on two or more bands, and a one-band hour when at most one did. Two-band "
+        "hours are expected of single-op all-band entries (2BSIQ) and of M/2 and M/M, and are compared only between "
+        f"entries of the same kind less than {NEAR_KM:,} km apart, where propagation is much the same.",
         f"<b>Conditions and rules.</b> Geomagnetic data: {e(ctx.meta.get('geomag_source') or 'not available')}. "
         f"Contest period from the sponsor's rules (the rbncompare calendar).",
         f"<b>Tables.</b> Every table is in the Excel and CSV downloads. Generated by {e(SITE)}.",

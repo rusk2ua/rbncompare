@@ -195,3 +195,37 @@ def test_two_band_cqing_is_called_2bsiq():
     text = json.dumps([b[1:] for b in report.build(r["tables"], r["meta"], {})], default=str, ensure_ascii=False)
     assert "signature of SO2R" not in text and "SO2R measure" not in text
     assert "2BSIQ measure" in text
+
+
+def _text(r):
+    import report
+    return json.dumps([b[1:] for b in report.build(r["tables"], r["meta"], {})], default=str, ensure_ascii=False)
+
+
+def test_two_band_hours_are_measured():
+    tb = _run(FOUR())["tables"]["two_band_hourly"]
+    assert set(tb.status) <= {"off", "one", "some", "two"}
+    n2ic = tb[tb.call == "N2IC"].status.value_counts()
+    assert n2ic.get("two", 0) > 0 and n2ic.get("one", 0) > 0
+    assert set(tb[tb.call == "K6LL"].status) <= {"off", "one"}          # single band: never two
+
+
+def test_nearby_single_ops_are_compared_on_2bsiq():
+    text = _text(_run([_st("N2IC", "soab", 34.4, -106.1), _st("ND7K", "soab", 34.2, -111.6)]))
+    assert "Two-band running, compared" in text and "506 km apart" in text
+    assert "N2IC ran 2BSIQ while ND7K was spotted on one band only" in text
+    assert "both were on one band only" in text and "points to propagation" in text
+    assert "N2IC ran 2BSIQ for 8 hours while nearby ND7K was on one band." in text     # summary bullet
+
+
+def test_distant_or_different_entries_are_not_compared():
+    far = _text(_run([_st("N2IC", "soab", 34.4, -106.1), _st("K1DG", "soab", 43.7, -71.6)]))
+    mixed = _text(_run([_st("N2IC", "soab", 34.4, -106.1), _st("ND7K", "m2", 34.2, -111.6)]))
+    assert "Two-band running, compared" not in far and "Two-band running, compared" not in mixed
+
+
+def test_multi_transmitter_entries_are_not_called_2bsiq():
+    text = _text(_run([_st("N2IC", "m2", 34.4, -106.1), _st("ND7K", "mm", 34.2, -111.6)]))
+    assert "As a multi-transmitter entry it would be expected to run two or more bands at once" in text
+    assert "ran two bands at once (2BSIQ)" not in text and "one run signal" not in text
+    assert "N2IC ran two bands at once while ND7K was spotted on one band only" in text

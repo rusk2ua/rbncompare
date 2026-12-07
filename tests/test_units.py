@@ -280,3 +280,12 @@ def test_invite_request_limits(fresh_db):
         _invite({"email": f"m{i}@example.com", "call": "K2XYZ", "elapsed": 9}, ip=f"192.0.2.{i}")
     s, j = _invite({"email": "last@example.com", "call": "K2XYZ", "elapsed": 9}, ip="192.0.2.250")
     assert s == 429 and len(_stored()) == invites.PER_DAY
+
+
+def test_hour_ranges():
+    import pandas as pd
+    import report
+    h = [pd.Timestamp("2026-11-28 03:00") + pd.Timedelta(hours=i) for i in (0, 1, 2, 5, 23)]
+    assert report.hour_ranges(h) == "Sat 0300Z–0600Z, Sat 0800Z–0900Z, Sun 0200Z–0300Z"
+    many = [pd.Timestamp("2026-11-28 00:00") + pd.Timedelta(hours=2 * i) for i in range(6)]
+    assert report.hour_ranges(many, limit=2).endswith(" and others")

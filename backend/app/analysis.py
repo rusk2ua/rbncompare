@@ -26,6 +26,11 @@ WEST_PFX = {"K7", "W7", "N7", "K6", "W6", "N6", "VE7", "KH6", "KL"}
 MIN_PAIRS = 10
 
 
+# An hour counts as on the air with at least 6 five-minute bins with spots (half the hour); it is a two-band hour
+# when at least half of those bins had spots on two or more bands, a one-band hour when at most one did.
+TWO_BAND_ACTIVE_BINS = 6
+
+
 def category_label(cat):
     lab = CATEGORY_LABELS.get(cat.get("type"), cat.get("type", ""))
     if cat.get("type") == "sosb":
@@ -281,6 +286,25 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
         two.append(x)
     T["multi_single_two_band_minutes"] = pd.concat(two) if two else pd.DataFrame(
         columns=["call", "m", "band", "skimmers", "freq"])
+
+    # Two-band running, hour by hour: 5-minute bins with spots on two or more bands. Expected of single-op all-band
+    # entries (2BSIQ) and of M/2 and M/M (two or more run transmitters); hours without it are what's worth noting.
+    tb = []
+    for c in heard:
+        g = t[t.call == c]
+        bins = g.groupby("bin5").band.nunique().rename("bands").reset_index()
+        bins["hour"] = bins.bin5.dt.floor("h")
+        h = bins.groupby("hour").agg(active_bins=("bands", "size"),
+                                     two_band_bins=("bands", lambda x: int((x >= 2).sum()))).reset_index()
+        h["bands"] = g.assign(hour=g.date.dt.floor("h")).groupby("hour").band.nunique().reindex(h.hour).to_numpy()
+        h.insert(0, "call", c)
+        tb.append(h)
+    tb = pd.concat(tb, ignore_index=True) if tb else pd.DataFrame(
+        columns=["call", "hour", "active_bins", "two_band_bins", "bands"])
+    on_air = tb.active_bins >= TWO_BAND_ACTIVE_BINS
+    tb["status"] = np.select([~on_air, tb.two_band_bins * 2 >= tb.active_bins, tb.two_band_bins <= 1],
+                             ["off", "two", "one"], "some")
+    T["two_band_hourly"] = tb
 
     # ---------- 3. reach ----------
     t["hour"] = t.date.dt.floor("h")

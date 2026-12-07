@@ -4,6 +4,7 @@
 
 - deploy.sh asks you to confirm the alert email subscription only while it is still pending; once confirmed it says where alerts and invitation requests go.
 - Reports call CQs alternating between two bands the signature of 2BSIQ (SO2R running on two bands at once), not of SO2R as such. Thanks to a user for the correction.
+- Two-band running, hour by hour: reports count the hours each station ran two bands at once. Single-op all-band entries are described in terms of 2BSIQ; M/2 and M/M in terms of running two or more bands at once (multi-single and single-band entries are unchanged). Hours on one band only are listed with their likely causes. When two entries of the same kind are less than 1,000 km apart, a new "Two-band running, compared" section lists the hours one ran two bands while the other ran one (pointing to station, operator or staffing differences) and the hours both ran one (pointing to propagation); the short version notes any advantage.
 
 ## 2026.12.06 (invitation requests, New comparison, "weaker")
 
