@@ -141,8 +141,40 @@ def test_written_report_follows_the_study_layout(tmp_path):
     assert "K6LL had the loudest 15m signal." in text
     assert "N2IC: two radios, two bands" in text
     assert {"margin", "eu_opening", "cq_hours"} <= {b[1] for b in blocks if b[0] == "fig"}
+    figkeys = [b[1] for b in blocks if b[0] == "fig"]
+    assert figkeys.index("fixed_effects_regions") < figkeys.index("map_louder") < figkeys.index("margin")
+    assert figkeys.index("reach") < figkeys.index("map_reach") < figkeys.index("distance")
     out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
-    assert out["pdf"].stat().st_size > 200_000 and "Figure 9." in out["html"].read_text()
+    page = out["html"].read_text()
+    assert out["pdf"].stat().st_size > 200_000 and "Figure 9." in page
+    # The web page has the maps as interactive figures (with their data once); the PDF has them as pictures.
+    assert page.count("class='mapfig'") == 2 and page.count("id='rbnmap-data'") == 1
+    assert "data-kind='reach'" in page and "data-kind='louder'" in page and "Natural Earth" in page
+    import re
+    nums = [int(x) for x in re.findall(r"Figure (\d+)\.", page)]
+    assert nums == list(range(1, len(figkeys) + 1))
+
+
+def test_map_data():
+    """The interactive maps' data: every mapped skimmer is projected inside the map, the pairs come from the paired
+    spots, and an hour's skimmers on a band are the ones in the spots."""
+    import maps
+    r = _run(FOUR())
+    T, meta = r["tables"], r["meta"]
+    d = maps.map_data(T, meta)
+    assert d["center"]["call"] == "N2IC" and d["headline"] == "15m"
+    assert all((x * x + y * y) ** 0.5 <= d["R"] for _, x, y, *_ in d["sk"])
+    assert ["N2IC", "K1DG"] in d["pairs"] and d["firstPair"] in d["pairs"]
+    sk = [s[0] for s in d["sk"]]
+    k6 = {sk[d["reach"][i + 3]] for i in range(0, len(d["reach"]), 6)
+          if d["reach"][i:i + 3] == [2, 5, 16]}  # K6LL, 15m, the 1500Z hour on the first day
+    t = T["spots_kept"]
+    want = set(t[(t.call == "K6LL") & (t.band == "15m") & (t.date.dt.floor("h") == "2026-11-28 15:00")].skimmer)
+    assert k6 and k6 == want & set(sk)
+    # An entry without a position: the map is centered on the next station that has one.
+    st = FOUR()
+    st[0]["lat"] = st[0]["lon"] = None
+    assert maps.center(*(lambda x: (x["tables"], x["meta"]))(_run(st)))[2] == "ND7K"
 
 
 def test_written_report_one_station_and_unheard(tmp_path):

@@ -27,8 +27,8 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
 - **Skimmer regions.** All 8 regions (Europe, North America east and west of 100°W, Japan, Asia outside Japan, South America, Oceania, Africa) are compared by default. Unchecking some limits the comparison and the report to the rest; screening and single-band detection still use every skimmer, and the report says how many spots the choice set aside.
 - **Cabrillo logs (optional).** A log fills in the call, category (with CATEGORY-POWER) and location (its GRID-LOCATOR first, then its LOCATION section or state, then the sent exchange); the upload line says which location it found, and the report notes locations taken from a log. That station's spots are then screened against the log (a QSO on that band within 10 minutes) instead of needing a second skimmer. Logs are private and are deleted along with the job's outputs.
 - **Outputs:**
-  - PDF report, written in the layout of the CQWW CW 2026 study (short version, stations, screening, conditions, CQ time, signal by band and region, reach with the share of active skimmers per band, takeaways, caveats, appendices);
-  - the same report as a self-contained HTML page;
+  - PDF report, written in the layout of the CQWW CW 2026 study (short version, stations, screening, conditions, CQ time, signal by band and region, reach with the share of active skimmers per band, takeaways, caveats, appendices), with maps of where each station was heard and of who was louder at each skimmer;
+  - the same report as a self-contained HTML page, where the two maps are interactive: pick the station, band, pair and hour, step through the contest hour by hour with night and the gray line shaded, and hover a skimmer for its details;
   - Excel workbook (every table);
   - CSV tables (zip);
   - one-page infographic PNG.
@@ -60,6 +60,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - `analysis.py`: the comparison.
   - `report.py`: the written report (sections, narrative, tables, figures).
   - `charts.py`, `outputs.py` and `narrative.py`: the charts, the output files, and the short findings for the infographic.
+  - `maps.py`: the report maps (azimuthal equidistant, centered on the reference station): static for the PDF, interactive for the HTML page. Land comes from `data/land_mask.bin`, built from Natural Earth 1:50m land by `tools/make_land_mask.py`.
   - `api.py`: the HTTP routes.
   - `invites.py`: invitation requests from the sign-in page (the one route besides the visit counter that needs no sign-in).
   - `worker.py`: background jobs.
@@ -129,6 +130,7 @@ Each contest entry has these fields:
   - Ingest of the real 28–29 Nov 2026 RBN files: 8.0 M and 7.9 M CW/RTTY spots, about 10 s each, peak memory about 2.3 GB.
   - The analysis reproduces the published CQWW CW 2026 fixed-effects results exactly.
   - All five outputs build. The PDF, infographic and charts were inspected.
+  - The interactive maps were tried in a desktop and a phone-sized browser, in light and dark mode, on the four-station CQWW CW sample (2026-12-07). Not tried in Safari or Firefox; they need a browser from the last few years.
   - The unit and end-to-end tests pass. They cover the API, quotas, Cabrillo upload, the job, downloads and delete.
   - The SAM template validates, and the container image builds.
 - **Calendar.** The dates and exchanges were read from each sponsor's rules on 2026-12-05. For ARRL DX, Sweepstakes and IARU HF the pages give only the rule ("third full weekend…"), so those dates are computed from the rule, and a test checks them.
@@ -148,6 +150,7 @@ Each contest entry has these fields:
 - Cabrillo 3.0: https://wwrof.org/cabrillo/ (header and QSO-line specs, read 2026-12-05)
 - ARRL/RAC sections: https://contests.arrl.org/contestmultipliers.php?a=wve (read 2026-12-05)
 - Contest rules: the `source` URL of each calendar entry
+- Map land: Natural Earth 1:50m land polygons, public domain: https://www.naturalearthdata.com/
 - Kp, ap, F10.7 and sunspot number: GFZ Helmholtz Centre for Geosciences (CC BY 4.0; sunspot numbers WDC-SILSO, CC BY-NC 4.0)
 
 ## License

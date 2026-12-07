@@ -9,6 +9,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import maps  # noqa: E402
+
 # Station colors in entry order (validated: CVD and normal-vision separation pass for adjacent slots; every chart
 # also labels stations directly or with a legend, and uses a different marker per station).
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
@@ -384,6 +386,8 @@ def all_charts(T, meta):
         ("reach", reach, "Distinct skimmers that heard each station each hour."),
         ("distance", distance, "Distinct skimmers over the whole contest by great-circle distance from the station's entered "
                                "position, for the two bands most stations used."),
+        ("map_reach", maps.static_reach, "Where the skimmers that heard each station are."),
+        ("map_louder", maps.static_louder, "Who was louder at each skimmer."),
         ("conditions", conditions, "Band openings for the whole contest, from all CQ spots (not just these "
                                    "stations). Kp from GFZ Potsdam when available."),
     ]:

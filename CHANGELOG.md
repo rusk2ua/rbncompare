@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.07 (maps)
+
+- Maps in the report. Both are drawn on an azimuthal equidistant projection centered on the reference station, so a straight line from the center is the beam heading and the rings are the distance zones used in the distance chart.
+  - "Where the skimmers that heard each station are" (section 6, Reach): each skimmer that heard a station, with dot size showing the median SNR there.
+  - "Who was louder at each skimmer" (section 5, Signal strength): for a pair of stations on a band, each skimmer is colored toward the station that was louder there (median of the paired spots, at least 3 pairs).
+- In the HTML report the maps are interactive: choose the station, band and pair; an hour slider and Play button step through the contest with night and twilight (the gray line) shaded; a line above each map counts the skimmers by region or the louder station by region; hover or tap a skimmer for its call, region, distance, bearing and each station's spots and SNR there. The PDF has static small multiples: every station heard (all bands), and up to four pairs on the headline band.
+- New table `skimmer_locations` (skimmer, grid, latitude, longitude, region) in the Excel and CSV downloads. Land is drawn from Natural Earth 1:50m (public domain), stored as a 29 KB mask. The HTML report is about 0.6 MB larger with the map data.
+
 ## 2026.12.07 (power categories, Figure 3 layout)
 
 - Power categories: single-op entries can be entered as high power (1500 W, the default), low power (100 W) or QRP (5 W); a new Power choice on the form, also read from a Cabrillo log's CATEGORY-POWER line. Multi-op entries are taken as high power. NAQP contests are low power only, so every NAQP entry is taken as 100 W (new calendar field `max_power`). Each station is assumed to run its category's limit (from the CQ, ARRL, NAQP and Stew Perry rules, checked 2026-12-07). Reports say so; when the stations compared are in different power categories, signal comparisons also give the difference after allowing for power (11.8 dB for 1500 W against 100 W, 24.8 dB against 5 W, 13.0 dB for 100 W against 5 W). The stations table carries each station's power and watts.

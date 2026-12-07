@@ -272,6 +272,10 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
     t = t[in_regions].reset_index(drop=True)
     T["spots_kept"] = t[["date", "call", "band", "freq", "skimmer", "de_cont", "region", "grid", "km", "zone", "snr",
                          "wpm", "tx_mode"]]
+    # Where each skimmer is (from its grid square), for the report maps.
+    T["skimmer_locations"] = (t[t.lat.notna()].groupby("skimmer", sort=True)
+                              .agg(grid=("grid", "first"), lat=("lat", "first"), lon=("lon", "first"),
+                                   region=("region", "first")).reset_index())
     heard = [c for c in CALLS if (t.call == c).any()]
 
     # ---------- 1. summaries ----------

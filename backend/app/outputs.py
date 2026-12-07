@@ -9,6 +9,7 @@ import zipfile
 import pandas as pd
 
 import charts
+import maps
 import narrative
 import report
 
@@ -146,10 +147,15 @@ def _html_table(df, calls_col=True, colors=None):
 def build_html(T, meta, figs, path):
     """The written report (report.py) as one self-contained page; figures are embedded PNGs."""
     blocks = report.build(T, meta, figs)
+    try:
+        assets = maps.page_assets(T, meta) if any(b[0] == "fig" and b[1] in maps.INTERACTIVE for b in blocks) else None
+    except Exception as ex:  # an interactive map failing falls back to the static picture
+        print(f"interactive maps failed: {ex!r}")
+        assets = None
     title = next((t for k, t in [(b[0], b[1]) for b in blocks] if k == "title"), meta["contest"])
     parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
              f"content='width=device-width,initial-scale=1'><title>{html.escape(title)}</title>"
-             f"<style>{CSS}</style></head><body>"]
+             f"<style>{CSS}{assets[0] if assets else ''}</style></head><body>"]
     fig_no = 0
     for b in blocks:
         k = b[0]
@@ -174,6 +180,9 @@ def build_html(T, meta, figs, path):
             parts.append("<table><thead><tr>" + "".join(f"<th>{h}</th>" for h in hdr) + "</tr></thead><tbody>" +
                          "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows) +
                          "</tbody></table>")
+        elif k == "fig" and b[1] in figs and assets and b[1] in maps.INTERACTIVE:
+            fig_no += 1
+            parts.append(maps.widget(maps.INTERACTIVE[b[1]], fig_no, b[3] if len(b) > 3 else b[2]))
         elif k == "fig" and b[1] in figs:
             fig_no += 1
             png = figs[b[1]][0]
@@ -181,7 +190,9 @@ def build_html(T, meta, figs, path):
                          f"src='data:image/png;base64,{base64.b64encode(png).decode()}'>"
                          f"<figcaption>Figure {fig_no}. {b[2]}</figcaption></figure>")
     parts.append(f"<footer>Generated {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC by {SITE}. Data: Reverse Beacon "
-                 "Network (reversebeacon.net). Every table is in the Excel and CSV downloads.</footer></body></html>")
+                 "Network (reversebeacon.net); map land from Natural Earth. Every table is in the Excel and CSV "
+                 "downloads.</footer>" +
+                 (assets[1] if assets else "") + "</body></html>")
     pathlib.Path(path).write_text("".join(parts), encoding="utf-8")
 
 

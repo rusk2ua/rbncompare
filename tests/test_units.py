@@ -357,3 +357,31 @@ def test_calendar_power_fields_are_checked():
     bad = {"contests": [dict(json.loads((ROOT / "calendar/contests.json").read_text())["contests"][0],
                              multi_power={"ms": ["medium"]})]}
     assert any("multi_power" in e for e in contests.validate(bad))
+
+
+def test_map_projection_keeps_distance_and_bearing():
+    """Azimuthal equidistant: distance from the center matches the great-circle distance, bearings are true, and
+    inverse() undoes forward()."""
+    import numpy as np
+
+    import analysis
+    import maps
+    lat0, lon0 = 42.5, -75.0  # central New York
+    for lat, lon in [(51.5, -0.1), (35.7, 139.7), (-33.9, 151.2), (-23.5, -46.6), (42.6, -75.1)]:
+        x, y = maps.forward(lat, lon, lat0, lon0)
+        assert abs(float(np.hypot(x, y)) - float(analysis.km(lat0, lon0, lat, lon))) < 1
+        la, lo = maps.inverse(x, y, lat0, lon0)
+        assert abs(float(la) - lat) < 1e-6 and abs(float(lo) - lon) < 1e-6
+    x, y = maps.forward(lat0 + 10, lon0, lat0, lon0)
+    assert abs(float(maps.bearing(x, y))) < 1e-6  # due north
+    x, y = maps.forward(51.5, -0.1, lat0, lon0)
+    assert 48 < float(maps.bearing(x, y)) < 54  # New York to London heads about 51°
+
+
+def test_land_mask():
+    import maps
+    m = maps.land()
+    at = lambda lat, lon: m[int((90 - lat) * 8), int((lon + 180) * 8)]  # noqa: E731
+    assert at(42.5, -75) and at(23, 10) and at(-25, 134) and at(-85, 0)  # New York, Sahara, Australia, Antarctica
+    assert not at(35, -40) and not at(0, -150) and not at(42, 50.5)  # Atlantic, Pacific, Caspian Sea
+    assert 0.25 < m.mean() < 0.4
