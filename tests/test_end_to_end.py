@@ -186,3 +186,12 @@ def test_job_needs_a_region():
                                          "stations": [{"call": "K1DG", "category": {"type": "soab"}}],
                                          "formats": ["pdf"]}))
     assert s == 400 and "region" in j["error"]
+
+
+def test_two_band_cqing_is_called_2bsiq():
+    """Alternating CQs on two bands is 2BSIQ (an SO2R technique), not SO2R as such."""
+    import report
+    r = _run(FOUR())
+    text = json.dumps([b[1:] for b in report.build(r["tables"], r["meta"], {})], default=str, ensure_ascii=False)
+    assert "signature of SO2R" not in text and "SO2R measure" not in text
+    assert "2BSIQ measure" in text

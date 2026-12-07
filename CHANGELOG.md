@@ -3,6 +3,7 @@
 ## Next deploy
 
 - deploy.sh asks you to confirm the alert email subscription only while it is still pending; once confirmed it says where alerts and invitation requests go.
+- Reports call CQs alternating between two bands the signature of 2BSIQ (SO2R running on two bands at once), not of SO2R as such. Thanks to a user for the correction.
 
 ## 2026.12.06 (invitation requests, New comparison, "weaker")
 

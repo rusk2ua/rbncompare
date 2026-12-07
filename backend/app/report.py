@@ -249,7 +249,8 @@ def short_version(ctx):
             if ctx.cat.get(c) == "soab" and op.loc[c, "pct_spots_other_band_within_2min"] >= 20:
                 text += (f" {e(c)} alternated CQs between two bands much of the time "
                          f"({op.loc[c, 'pct_spots_other_band_within_2min']:.0f}% of its spots had a spot on another "
-                         f"band within two minutes): the signature of SO2R.")
+                         f"band within two minutes): the signature of 2BSIQ, the SO2R technique of running on two bands "
+                         f"at once.")
         sil = T["silences"]
         if len(sil):
             s = sil.loc[sil.minutes.idxmax()]
@@ -447,7 +448,7 @@ def station_paragraph(ctx, c):
     if typ == "soab" and o.pct_spots_other_band_within_2min >= 20:
         s.append(f"{o.pct_spots_other_band_within_2min:.0f}% of its spots had a spot on another band within two "
                  f"minutes and {two:.0f}% of its spotted minutes had spots on two bands: CQs alternating between two "
-                 f"bands, the signature of SO2R.")
+                 f"bands, the signature of 2BSIQ (SO2R running on two bands at once).")
     elif typ in ("ms", "multi"):
         s.append(f"Only {two:.1f}% of its spotted minutes show two bands, so the run signal almost always sat on one "
                  f"band at a time." if two < 10 else
@@ -495,8 +496,8 @@ def cq_section(ctx, figs):
         out.append(("table", ["Station", "Spots", "Skimmers", "EU skimmers", "Hours with spots", "Hours silent",
                               "Other band ≤2 min", "Band changes", "WPM"], rows, None))
         out.append(("note", "“Hours silent” counts gaps of more than 30 minutes with no spot on any band. “Other band "
-                            "≤2 min” is the share of spots with a spot on a different band within two minutes, an "
-                            "SO2R measure. Band changes count minute-to-minute changes of the busiest band."))
+                            "≤2 min” is the share of spots with a spot on a different band within two minutes, a "
+                            "2BSIQ measure (CQs alternating between two bands). Band changes count minute-to-minute changes of the busiest band."))
     for i, c in enumerate([c for c in ctx.meta["calls"] if c in op.index], 1):
         title, text = station_paragraph(ctx, c)
         if title:
