@@ -18,17 +18,39 @@ CATEGORY_LABELS = {"soab": "Single op, all band", "sosb": "Single op, single ban
                    "m2": "Multi-two", "mm": "Multi-multi", "checklog": "Checklog / not stated"}
 # Power categories and their limits (output watts), as in the CQ, ARRL, NAQP and Stew Perry rules (checked
 # 2026-12-07: cqww.com/rules.htm, cqwpx.com/rules.htm, contests.arrl.org/ContestRules, ncjweb.com/NAQP-Rules.pdf,
-# kkn.net/stew/stew_rules.html). A station is taken to run its category's limit; high power unless the entry is a
-# single op entered as low power or QRP, or the contest allows less (NAQP: 100 W).
+# kkn.net/stew/stew_rules.html). A station is taken to run its category's limit. Single ops may be high, low or
+# QRP; multi-ops are high power unless the contest's calendar entry lists other power categories for that multi type
+# ("multi_power", first = default, e.g. CQ WW Multi-Single low power, IARU HF Multi-Two low power only); a
+# low-power-only contest ("max_power": NAQP) caps everyone at 100 W.
 POWER_WATTS = {"high": 1500, "low": 100, "qrp": 5}
 POWER_LABELS = {"high": "high power", "low": "low power", "qrp": "QRP"}
 SINGLE_OP = ("soab", "sosb")
+MULTI_OP = ("ms", "m2", "mm")
+
+
+def power_choices(typ, contest=None):
+    """Power categories an entry type may enter in a contest, the default first."""
+    if typ in SINGLE_OP:
+        ch = ["high", "low", "qrp"]
+    elif typ in MULTI_OP:
+        ch = list(((contest or {}).get("multi_power") or {}).get(typ) or ["high"])
+    else:
+        ch = ["high"]
+    cap = (contest or {}).get("max_power")
+    if cap in POWER_WATTS:
+        ch = [p for p in ch if POWER_WATTS[p] <= POWER_WATTS[cap]] or [cap]
+    return ch
 
 
 def power_of(cat, contest=None):
-    """'high', 'low' or 'qrp' for an entry: low power and QRP are single-op categories; the contest may cap it."""
-    p = (cat or {}).get("power")
-    p = p if p in POWER_WATTS and (cat or {}).get("type") in SINGLE_OP else "high"
+    """'high', 'low' or 'qrp' for an entry: the one asked for if the contest offers it to that type, else the
+    default. Without a contest, multi-ops may still be low power or QRP (as read from a log)."""
+    cat = cat or {}
+    p = cat.get("power")
+    if contest is None:
+        return p if p in POWER_WATTS and cat.get("type") in SINGLE_OP + MULTI_OP else "high"
+    ch = power_choices(cat.get("type"), contest)
+    p = p if p in ch else ch[0]
     cap = (contest or {}).get("max_power")
     if cap in POWER_WATTS and POWER_WATTS[p] > POWER_WATTS[cap]:
         p = cap
@@ -87,7 +109,7 @@ def skimmer_share(t, cond, regions):
 
 def category_label(cat):
     lab = CATEGORY_LABELS.get(cat.get("type"), cat.get("type", ""))
-    if cat.get("power") in ("low", "qrp") and cat.get("type") in SINGLE_OP:
+    if cat.get("power") in ("low", "qrp") and cat.get("type") in SINGLE_OP + MULTI_OP:
         lab += f", {POWER_LABELS[cat['power']]}"
     if cat.get("type") == "sosb":
         if not cat.get("band"):

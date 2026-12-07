@@ -297,7 +297,8 @@ def test_power_categories():
     assert analysis.POWER_WATTS == {"high": 1500, "low": 100, "qrp": 5}
     assert analysis.power_of({"type": "soab"}) == "high"
     assert analysis.power_of({"type": "sosb", "power": "qrp"}) == "qrp"
-    assert analysis.power_of({"type": "m2", "power": "low"}) == "high"          # multi-ops: high power here
+    cqww = contests.get("cqww-cw-2026")
+    assert analysis.power_of({"type": "m2", "power": "low"}, cqww) == "high"    # CQ WW M/2: high power only
     naqp = contests.get("naqp-cw-2026-08")
     assert naqp["max_power"] == "low"
     assert analysis.power_of({"type": "soab", "power": "high"}, naqp) == "low"
@@ -319,6 +320,40 @@ def test_job_station_power():
     s = api._station({"call": "K2XYZ", "category": {"type": "soab", "power": "qrp"}}, c, "u1")
     assert s["category"]["power"] == "qrp"
     s = api._station({"call": "K2XYZ", "category": {"type": "mm", "power": "low"}}, c, "u1")
-    assert s["category"]["power"] == "high"
+    assert s["category"]["power"] == "high"                                     # CQ WW M/M: high power only
+    s = api._station({"call": "K2XYZ", "category": {"type": "ms", "power": "low"}}, c, "u1")
+    assert s["category"]["power"] == "low"                                      # CQ WW Multi-Single low power
     s = api._station({"call": "K2XYZ", "category": {"type": "sosb", "band": "20m"}}, c, "u1")
     assert s["category"]["power"] == "high"
+
+
+@pytest.mark.parametrize("cid,typ,choices", [
+    ("cqww-cw-2026", "ms", ["high", "low"]), ("cqww-cw-2026", "m2", ["high"]), ("cqww-cw-2026", "mm", ["high"]),
+    ("cqwpx-cw-2026", "ms", ["high", "low"]), ("arrldx-cw-2026", "ms", ["high", "low"]),
+    ("arrldx-cw-2026", "m2", ["high"]), ("ss-cw-2026", "ms", ["high", "low"]),
+    ("arrl160-2026", "ms", ["high", "low"]), ("rttyru-2027", "ms", ["high", "low"]),
+    ("iaru-hf-2026", "ms", ["high"]), ("iaru-hf-2026", "m2", ["low"]),
+    ("aadx-cw-2026", "mm", ["high", "low"]), ("nyqp-2026", "mm", ["high", "low"]),
+    ("stew-2026-12", "ms", ["high", "low", "qrp"]), ("cq160-cw-2026", "ms", ["high"]),
+    ("wae-cw-2026", "ms", ["high"]), ("naqp-cw-2026-08", "m2", ["low"]), ("naqp-cw-2026-08", "soab", ["low", "qrp"]),
+    ("cqww-cw-2026", "soab", ["high", "low", "qrp"]),
+])
+def test_multi_op_power_by_contest(cid, typ, choices):
+    """Multi-op low power where the contest's rules have it (checked 2026-12-07); high power otherwise."""
+    import analysis
+    assert analysis.power_choices(typ, contests.get(cid)) == choices
+
+
+def test_iaru_multi_two_is_low_power_and_logs_keep_multi_power():
+    import analysis
+    iaru = contests.get("iaru-hf-2026")
+    assert analysis.power_of({"type": "m2"}, iaru) == "low"
+    assert analysis.category_label({"type": "ms", "power": "low"}) == "Multi-single, low power"
+    head = {"CATEGORY-OPERATOR": "MULTI-OP", "CATEGORY-TRANSMITTER": "ONE", "CATEGORY-POWER": "LOW"}
+    assert cabrillo.category(head) == {"type": "ms", "band": None, "power": "low"}
+
+
+def test_calendar_power_fields_are_checked():
+    bad = {"contests": [dict(json.loads((ROOT / "calendar/contests.json").read_text())["contests"][0],
+                             multi_power={"ms": ["medium"]})]}
+    assert any("multi_power" in e for e in contests.validate(bad))

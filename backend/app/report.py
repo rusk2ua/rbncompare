@@ -242,8 +242,8 @@ def power_sentence(ctx):
     import analysis
     cats = {c: ctx.power.get(c, "high") for c in ctx.calls}
     lab = {c: f"{analysis.POWER_LABELS[p]} ({analysis.POWER_WATTS[p]:,} W)" for c, p in cats.items()}
-    text = ("Power is taken from each entry's category, at the category limit: 1,500 W for high power (every "
-            "multi-op entry), 100 W for low power and 5 W for QRP. A station may have run less than its limit.")
+    text = ("Power is taken from each entry's category, at the category limit: 1,500 W for high power, 100 W for "
+            "low power and 5 W for QRP. A station may have run less than its limit.")
     if len(set(cats.values())) == 1:
         return text + (f" All were {lab[ctx.calls[0]]}, so power shouldn't explain the differences: they are "
                        f"antenna, location and terrain (and any station running below the limit).")
@@ -934,8 +934,10 @@ def appendices(ctx):
         "hours are expected of single-op all-band entries (2BSIQ) and of M/2 and M/M, and are compared only between "
         f"entries of the same kind less than {NEAR_KM:,} km apart, where propagation is much the same.",
         "<b>Power.</b> Each station is taken to run its category's limit: 1,500 W for high power, 100 W for low "
-        "power and 5 W for QRP (the CQ, ARRL and NAQP limits). Low power and QRP are single-op categories here; "
-        "multi-op entries are high power, and every entry in a low-power-only contest (NAQP) is 100 W. Where stations "
+        "power and 5 W for QRP (the CQ, ARRL and NAQP limits). Single ops may be any of the three; multi-op entries "
+        "are high power unless the contest has a low-power (or QRP) category for that kind of multi, such as CQ WW "
+        "Multi-Single low power or IARU HF Multi-Two (low power only); every entry in a low-power-only contest (NAQP) "
+        "is 100 W. Where stations "
         "differ, the power-adjusted difference is the measured one minus 10·log10 of the ratio of their limits "
         "(11.8 dB for 1,500 W against 100 W, 24.8 dB against 5 W, 13.0 dB for 100 W against 5 W).",
         "<b>Share of active skimmers.</b> For each hour, station, band and continent, the skimmers that heard the "

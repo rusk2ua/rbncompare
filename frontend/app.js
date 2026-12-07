@@ -243,6 +243,19 @@ function renumber() {
   $('#add-station').disabled = $$('.station').length >= (state.me ? state.me.max_stations : 5);
 }
 
+const WATTS = {high: 1500, low: 100, qrp: 5};
+
+function powerChoices(type, c) {
+  let ch = ['soab', 'sosb'].includes(type) ? ['high', 'low', 'qrp']
+    : ['ms', 'm2', 'mm'].includes(type) ? ((c && c.multi_power && c.multi_power[type]) || ['high']) : ['high'];
+  const cap = c && c.max_power;
+  if (cap) {
+    const ok = ch.filter((p) => WATTS[p] <= WATTS[cap]);
+    ch = ok.length ? ok : [cap];
+  }
+  return ch;
+}
+
 function updateStationFields(node) {
   const c = currentContest();
   const bands = c ? c.bands : [];
@@ -252,15 +265,13 @@ function updateStationFields(node) {
     ...bands.map((b) => el('option', {value: b, text: b})));
   bandSel.value = bands.includes(keep) ? keep : '';
   $('.band-wrap', node).hidden = $('.cat', node).value !== 'sosb';
-  // Power: low power and QRP are single-op categories; multi-ops are taken as high power (1500 W). A low-power-only
-  // contest (NAQP) offers no high power.
-  const single = ['soab', 'sosb'].includes($('.cat', node).value);
-  const lowOnly = !!(c && c.max_power === 'low');
+  // Power: the categories this contest offers this kind of entry (server: analysis.power_choices). Hidden when
+  // there is only one (most multi-ops: high power).
+  const choices = powerChoices($('.cat', node).value, c);
   const pw = $('.power', node);
-  pw.querySelector('option[value="high"]').disabled = lowOnly;
-  if (lowOnly && pw.value === 'high') pw.value = 'low';
-  if (!lowOnly && !single) pw.value = 'high';
-  $('.power-wrap', node).hidden = !single;
+  Array.from(pw.options).forEach((o) => { o.hidden = o.disabled = !choices.includes(o.value); });
+  if (!choices.includes(pw.value)) pw.value = choices[0];
+  $('.power-wrap', node).hidden = choices.length < 2;
   // The grid field is always offered (most precise); the list is the fallback: sections for section contests,
   // otherwise states and provinces.
   const loc = c && c.location === 'section' ? 'section' : 'state';
@@ -328,7 +339,7 @@ function readStations() {
     const value = sel.value;
     return {call: $('.call', n).value.trim().toUpperCase(),
       category: {type, band: type === 'sosb' ? ($('.band', n).value || null) : null,
-        power: ['soab', 'sosb'].includes(type) ? $('.power', n).value : 'high'},
+        power: $('.power', n).value},
       position: {grid, kind: value ? (sel.dataset.kind || 'state') : 'none', value},
       cabrillo: n.dataset.cabrillo || null};
   }).filter((s) => s.call);
