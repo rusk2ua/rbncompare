@@ -16,6 +16,25 @@ import pandas as pd
 
 CATEGORY_LABELS = {"soab": "Single op, all band", "sosb": "Single op, single band", "ms": "Multi-single",
                    "m2": "Multi-two", "mm": "Multi-multi", "checklog": "Checklog / not stated"}
+# Power categories and their limits (output watts), as in the CQ, ARRL, NAQP and Stew Perry rules (checked
+# 2026-12-07: cqww.com/rules.htm, cqwpx.com/rules.htm, contests.arrl.org/ContestRules, ncjweb.com/NAQP-Rules.pdf,
+# kkn.net/stew/stew_rules.html). A station is taken to run its category's limit; high power unless the entry is a
+# single op entered as low power or QRP, or the contest allows less (NAQP: 100 W).
+POWER_WATTS = {"high": 1500, "low": 100, "qrp": 5}
+POWER_LABELS = {"high": "high power", "low": "low power", "qrp": "QRP"}
+SINGLE_OP = ("soab", "sosb")
+
+
+def power_of(cat, contest=None):
+    """'high', 'low' or 'qrp' for an entry: low power and QRP are single-op categories; the contest may cap it."""
+    p = (cat or {}).get("power")
+    p = p if p in POWER_WATTS and (cat or {}).get("type") in SINGLE_OP else "high"
+    cap = (contest or {}).get("max_power")
+    if cap in POWER_WATTS and POWER_WATTS[p] > POWER_WATTS[cap]:
+        p = cap
+    return p
+
+
 ZONES = [0, 1000, 3000, 6000, 9000, 20001]
 ZLAB = ["<1000 km", "1000–3000 km", "3000–6000 km", "6000–9000 km", ">9000 km"]
 REGIONS = ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"]
@@ -68,6 +87,8 @@ def skimmer_share(t, cond, regions):
 
 def category_label(cat):
     lab = CATEGORY_LABELS.get(cat.get("type"), cat.get("type", ""))
+    if cat.get("power") in ("low", "qrp") and cat.get("type") in SINGLE_OP:
+        lab += f", {POWER_LABELS[cat['power']]}"
     if cat.get("type") == "sosb":
         if not cat.get("band"):
             return f"{lab} (band not found)"
@@ -167,7 +188,9 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
     bands = [b for b in contest["bands"]]
     START = contest["start_dt"].replace(tzinfo=None)
     END = contest["end_dt"].replace(tzinfo=None)
-    st = {s["call"]: s for s in stations}
+    st = {s["call"]: dict(s, category=dict(s["category"])) for s in stations}
+    for s in st.values():
+        s["category"]["power"] = power_of(s["category"], contest)
     T = {}
 
     t = spots.copy()
@@ -437,6 +460,8 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
     T["stations"] = pd.DataFrame([dict(call=c, category=category_label(st[c]["category"]),
                                        position=st[c].get("position", ""), lat=st[c].get("lat"),
                                        lon=st[c].get("lon"), log=st[c].get("log") is not None,
+                                       power=st[c]["category"]["power"],
+                                       watts=POWER_WATTS[st[c]["category"]["power"]],
                                        spots_kept=int((t.call == c).sum())) for c in CALLS])
 
     meta = dict(contest=contest["name"], contest_id=contest["id"], mode=contest["mode"], start=str(START),

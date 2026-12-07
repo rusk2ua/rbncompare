@@ -252,6 +252,15 @@ function updateStationFields(node) {
     ...bands.map((b) => el('option', {value: b, text: b})));
   bandSel.value = bands.includes(keep) ? keep : '';
   $('.band-wrap', node).hidden = $('.cat', node).value !== 'sosb';
+  // Power: low power and QRP are single-op categories; multi-ops are taken as high power (1500 W). A low-power-only
+  // contest (NAQP) offers no high power.
+  const single = ['soab', 'sosb'].includes($('.cat', node).value);
+  const lowOnly = !!(c && c.max_power === 'low');
+  const pw = $('.power', node);
+  pw.querySelector('option[value="high"]').disabled = lowOnly;
+  if (lowOnly && pw.value === 'high') pw.value = 'low';
+  if (!lowOnly && !single) pw.value = 'high';
+  $('.power-wrap', node).hidden = !single;
   // The grid field is always offered (most precise); the list is the fallback: sections for section contests,
   // otherwise states and provinces.
   const loc = c && c.location === 'section' ? 'section' : 'state';
@@ -273,6 +282,8 @@ function fillStation(node, info) {
     $('.cat', node).value = info.category.type;
     updateStationFields(node);
     if (info.category.band) $('.band', node).value = info.category.band;
+    if (info.category.power) $('.power', node).value = info.category.power;
+    updateStationFields(node);
   }
   // Positions from a log: grid square first, then ARRL/RAC section, then state (the server applies the same order).
   const p = info.position || {};
@@ -316,7 +327,8 @@ function readStations() {
     const grid = $('.pos-grid', n).value.trim().toUpperCase();
     const value = sel.value;
     return {call: $('.call', n).value.trim().toUpperCase(),
-      category: {type, band: type === 'sosb' ? ($('.band', n).value || null) : null},
+      category: {type, band: type === 'sosb' ? ($('.band', n).value || null) : null,
+        power: ['soab', 'sosb'].includes(type) ? $('.power', n).value : 'high'},
       position: {grid, kind: value ? (sel.dataset.kind || 'state') : 'none', value},
       cabrillo: n.dataset.cabrillo || null};
   }).filter((s) => s.call);

@@ -82,7 +82,7 @@ def public(c, have=None):
     have = have if have is not None else available_days()
     missing = [d for d in need if d not in have]
     return {k: c.get(k) for k in ("id", "name", "mode", "start", "end", "bands", "exchange", "location", "source",
-                                   "checked", "notes")} | {
+                                   "checked", "notes", "max_power")} | {
         "days": need, "missing_days": missing, "ready": not missing and c["mode"] in ANALYZED_MODES,
         "analyzed": c["mode"] in ANALYZED_MODES}
 

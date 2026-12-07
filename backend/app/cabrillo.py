@@ -74,9 +74,11 @@ def category(h):
         return {"type": "checklog", "band": None}
     if op == "MULTI-OP":
         return {"type": {"ONE": "ms", "TWO": "m2", "UNLIMITED": "mm"}.get(tx, "mm"), "band": None}
+    # CATEGORY-POWER: HIGH, LOW or QRP (Cabrillo 3.0); kept for single ops, the only entries offered LP and QRP here
+    power = {"HIGH": "high", "LOW": "low", "QRP": "qrp"}.get(h.get("CATEGORY-POWER", "").strip().upper(), "high")
     if band in CAT_BANDS:
-        return {"type": "sosb", "band": CAT_BANDS[band]}
-    return {"type": "soab", "band": None}
+        return {"type": "sosb", "band": CAT_BANDS[band], "power": power}
+    return {"type": "soab", "band": None, "power": power}
 
 
 def position(h, q):

@@ -249,3 +249,18 @@ def test_share_of_active_skimmers_needs_whole_continents():
     """Active skimmers are counted by continent: with only eastern North America chosen, NA has no share."""
     sh = _run(FOUR(), regions=["EU", "NA-E"])["tables"]["skimmer_share"]
     assert set(sh.continent) == {"EU", "All"}
+
+
+def test_power_categories_in_the_report():
+    """Same power: power doesn't explain the gaps. Different power: the gap is also given after allowing for it."""
+    same = _text(_run([_st("N2IC", "soab", 34.4, -106.1), _st("ND7K", "soab", 33.4, -111.9)]))
+    assert "All were high power (1,500 W)" in same and "power is not known" not in same.lower()
+    lp = _st("ND7K", "soab", 33.4, -111.9)
+    lp["category"]["power"] = "low"
+    r = _run([_st("N2IC", "soab", 34.4, -106.1), lp])
+    st = r["tables"]["stations"].set_index("call")
+    assert st.loc["ND7K", "watts"] == 100 and st.loc["N2IC", "watts"] == 1500
+    assert st.loc["ND7K", "category"] == "Single op, all band, low power"
+    text = _text(r)
+    assert "11.8 dB louder than ND7K from power alone" in text
+    assert "after allowing for power" in text

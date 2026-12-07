@@ -38,7 +38,7 @@ def test_resolve():
 def test_cabrillo_sample():
     lg = cabrillo.parse((ROOT / "tests/data/sample.log").read_bytes())
     assert lg["call"] == "K2XYZ"
-    assert lg["category"] == {"type": "sosb", "band": "15m"}
+    assert lg["category"] == {"type": "sosb", "band": "15m", "power": "high"}
     assert lg["position"]["section"] == "WNY" and lg["position"]["grid"] == "FN12"
     assert list(lg["qsos"].band) == ["15m"] * 3
 
@@ -213,7 +213,7 @@ def test_single_band_without_band_is_accepted():
     c = contests.get("cqww-cw-2026")
     s = api._station({"call": "K2XYZ", "category": {"type": "sosb", "band": None}, "position": {"kind": "none"}},
                      c, "u1")
-    assert s["category"] == {"type": "sosb", "band": None}
+    assert s["category"] == {"type": "sosb", "band": None, "power": "high"}
 
 
 def test_comparisons_say_weaker_not_quieter():
@@ -289,3 +289,36 @@ def test_hour_ranges():
     assert report.hour_ranges(h) == "Sat 0300Z–0600Z, Sat 0800Z–0900Z, Sun 0200Z–0300Z"
     many = [pd.Timestamp("2026-11-28 00:00") + pd.Timedelta(hours=2 * i) for i in range(6)]
     assert report.hour_ranges(many, limit=2).endswith(" and others")
+
+
+def test_power_categories():
+    """High power (1500 W) unless a single op is entered as low power (100 W) or QRP (5 W); NAQP is low only."""
+    import analysis
+    assert analysis.POWER_WATTS == {"high": 1500, "low": 100, "qrp": 5}
+    assert analysis.power_of({"type": "soab"}) == "high"
+    assert analysis.power_of({"type": "sosb", "power": "qrp"}) == "qrp"
+    assert analysis.power_of({"type": "m2", "power": "low"}) == "high"          # multi-ops: high power here
+    naqp = contests.get("naqp-cw-2026-08")
+    assert naqp["max_power"] == "low"
+    assert analysis.power_of({"type": "soab", "power": "high"}, naqp) == "low"
+    assert analysis.power_of({"type": "soab", "power": "qrp"}, naqp) == "qrp"
+    assert analysis.category_label({"type": "soab", "power": "low"}) == "Single op, all band, low power"
+    assert analysis.category_label({"type": "soab", "power": "high"}) == "Single op, all band"
+
+
+def test_cabrillo_power():
+    head = {"CATEGORY-OPERATOR": "SINGLE-OP", "CATEGORY-BAND": "ALL"}
+    assert cabrillo.category(head | {"CATEGORY-POWER": "LOW"})["power"] == "low"
+    assert cabrillo.category(head | {"CATEGORY-POWER": "QRP", "CATEGORY-BAND": "20M"}) == \
+        {"type": "sosb", "band": "20m", "power": "qrp"}
+    assert cabrillo.category(head)["power"] == "high"
+
+
+def test_job_station_power():
+    c = contests.get("cqww-cw-2026")
+    s = api._station({"call": "K2XYZ", "category": {"type": "soab", "power": "qrp"}}, c, "u1")
+    assert s["category"]["power"] == "qrp"
+    s = api._station({"call": "K2XYZ", "category": {"type": "mm", "power": "low"}}, c, "u1")
+    assert s["category"]["power"] == "high"
+    s = api._station({"call": "K2XYZ", "category": {"type": "sosb", "band": "20m"}}, c, "u1")
+    assert s["category"]["power"] == "high"

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (power categories, Figure 3 layout)
+
+- Power categories: single-op entries can be entered as high power (1500 W, the default), low power (100 W) or QRP (5 W); a new Power choice on the form, also read from a Cabrillo log's CATEGORY-POWER line. Multi-op entries are taken as high power. NAQP contests are low power only, so every NAQP entry is taken as 100 W (new calendar field `max_power`). Each station is assumed to run its category's limit (from the CQ, ARRL, NAQP and Stew Perry rules, checked 2026-12-07). Reports say so; when the stations compared are in different power categories, signal comparisons also give the difference after allowing for power (11.8 dB for 1500 W against 100 W, 24.8 dB against 5 W, 13.0 dB for 100 W against 5 W). The stations table carries each station's power and watts.
+- Figure 3 (CQ time by band): the y axis leaves room above the tallest bar, and the legend sits above the plot, so the value labels no longer run into the legend and title.
+
 ## 2026.12.07 (share of active skimmers)
 
 - Share of active skimmers: reach now shows, beside the raw skimmer counts, the share of the skimmers active on each band that heard each station ("heard by 62% of the skimmers active on 40 m"). Raw counts depend on how many skimmers a band has, so they can't be compared across bands; the share can. It is shown overall in a new "Share of active" column of the skimmers-by-region table and by continent in a new table, counted over the hours each station was heard on the band by at least 2 skimmers. The RBN counts active skimmers by continent, so a continent appears only when all its regions were chosen. New table `skimmer_share` in the Excel and CSV downloads. Existing numbers are unchanged. Prompted by a user's question about skimmer populations on each band.

@@ -220,8 +220,12 @@ def cq_hours(T, meta):
     ax.set_xticklabels(bands)
     ax.grid(axis="x", visible=False)
     ax.set_ylabel("hours with RBN spots", color=MUTED)
-    ax.legend(ncol=2, fontsize=7.5, loc="upper left")
-    ax.set_title("CQ time by band: hours containing at least one RBN spot (5-minute bins)")
+    # Headroom for the value labels over the tallest bar, and the legend above the plot, so neither can run into
+    # the bars, the labels or the title.
+    top = float(a.loc[calls, bands].values.max()) / 60
+    ax.set_ylim(0, max(1.0, top * 1.12))
+    ax.legend(ncol=len(calls), fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.3)
+    ax.set_title("CQ time by band: hours containing at least one RBN spot (5-minute bins)", pad=22)
     return png(fig)
 
 

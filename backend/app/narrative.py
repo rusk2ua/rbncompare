@@ -61,7 +61,8 @@ def caveats(T, meta):
         out.append("Stations with a Cabrillo log: a spot counts only when the log has a QSO on that band within "
                    "10 minutes.")
     out.append("The comparison measures transmitted signal and time spent calling CQ as heard by skimmers. It says "
-               "nothing about receiving, QSO totals or score, and power is not known.")
+               "nothing about receiving, QSO totals or score. Power is each entry's category limit (1,500 W "
+               "high, 100 W low, 5 W QRP); a station may have run less.")
     out.append("Positions (state, section or grid) only place stations in the distance bins; the same-skimmer "
                "comparisons do not use them.")
     if meta["mode"] == "MIXED":

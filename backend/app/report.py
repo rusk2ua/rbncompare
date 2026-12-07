@@ -159,6 +159,8 @@ class Ctx:
         self.cat = {c: cat_type(st.loc[c, "category"]) for c in st.index}
         self.catlabel = {c: st.loc[c, "category"] for c in st.index}
         self.haslog = {c: bool(st.loc[c, "log"]) for c in st.index}
+        self.power = {c: (st.loc[c, "power"] if "power" in st and isinstance(st.loc[c, "power"], str) else "high")
+                      for c in st.index}
         fe = T["fixed_effects_snr"]
         self.fe = fe
         self.fe_all = fe[fe.rx_region == "all"]
@@ -206,6 +208,55 @@ def compare(a, b, d, se):
     if abs(d) < max(0.5, 2 * se):
         return f"{a} and {b} were even ({db(d)})"
     return f"{a} was {abs(d):.1f} dB {'louder' if d > 0 else 'weaker'} than {b}"
+
+
+def watts(ctx, c):
+    import analysis
+    return analysis.POWER_WATTS[ctx.power.get(c, "high")]
+
+
+def power_db(ctx, a, b):
+    """dB that a's power limit gives it over b's (0 when the same category)."""
+    return 10 * np.log10(watts(ctx, a) / watts(ctx, b))
+
+
+def power_adjusted(ctx, others, vs, eff):
+    """Sentence allowing for power when stations compared on a band are in different power categories."""
+    out = []
+    for x in others:
+        p = power_db(ctx, x, vs)
+        if abs(p) < 0.05:
+            continue
+        d, se = eff[x]
+        out.append(f"{x} ({watts(ctx, x):,} W) would be {abs(p):.1f} dB {'louder' if p > 0 else 'weaker'} than {vs} "
+                   f"({watts(ctx, vs):,} W) from power alone, so after allowing for power "
+                   + compare(x, vs, d - p, se).replace(f"{x} was ", "it was ").replace(f"{x} and {vs} were ",
+                                                                                         "they were "))
+    if not out:
+        return ""
+    return " At their power limits, " + "; ".join(out) + "."
+
+
+def power_sentence(ctx):
+    """How power is treated, and what it means when the stations are in different power categories."""
+    import analysis
+    cats = {c: ctx.power.get(c, "high") for c in ctx.calls}
+    lab = {c: f"{analysis.POWER_LABELS[p]} ({analysis.POWER_WATTS[p]:,} W)" for c, p in cats.items()}
+    text = ("Power is taken from each entry's category, at the category limit: 1,500 W for high power (every "
+            "multi-op entry), 100 W for low power and 5 W for QRP. A station may have run less than its limit.")
+    if len(set(cats.values())) == 1:
+        return text + (f" All were {lab[ctx.calls[0]]}, so power shouldn't explain the differences: they are "
+                       f"antenna, location and terrain (and any station running below the limit).")
+    groups = {}
+    for c, p in cats.items():
+        groups.setdefault(lab[c], []).append(c)
+    hi = max(cats, key=lambda c: analysis.POWER_WATTS[cats[c]])
+    lo = min(cats, key=lambda c: analysis.POWER_WATTS[cats[c]])
+    return text + (" Here " + "; ".join(f"{joinand(cs)} {'was' if len(cs) == 1 else 'were'} {g}"
+                                        for g, cs in groups.items()) +
+                   f". At their limits {hi} would be {power_db(ctx, hi, lo):.1f} dB louder than {lo} from power "
+                   f"alone; the signal comparisons give the measured difference and, beside it, the difference "
+                   f"after allowing for power.")
 
 
 def regional_list(ctx, band, station):
@@ -302,6 +353,7 @@ def short_version(ctx):
             lead = f"{top} had the loudest {band} signal."
         detail = [compare(s, vs, eff[s][0], eff[s][1]) for s in order if s != vs]
         text = f"<b>{e(lead)}</b> At the same skimmers on {band}, " + "; ".join(e(x) for x in detail) + "."
+        text += e(power_adjusted(ctx, [s for s in order if s != vs], vs, eff))
         if top != vs:
             reg = regional_list(ctx, band, top)
             if reg:
@@ -372,8 +424,7 @@ def stations_section(ctx):
                 f"section, state or province, which can be hundreds of km off; that affects only the distance "
                 f"figures, not the same-skimmer comparisons.")
     det = [c for c in ctx.calls if "detected" in str(ctx.catlabel.get(c, ""))]
-    text = ("Categories are as entered. Power is not known: every dB difference here is power, antenna, location "
-            "and terrain together.")
+    text = "Categories are as entered. " + power_sentence(ctx)
     if det:
         text += (f" The band for {joinand(det)} was not given, so it was detected from where "
                  f"{'it was' if len(det) == 1 else 'they were'} heard (or from the log).")
@@ -650,7 +701,8 @@ def signal_section(ctx, figs):
         others = [s for s in eff if s != vs]
         title = (f"{band}: {plural(len(eff), 'station')} on one band" if len(eff) > 2 else
                  f"{band}: {joinand(sorted(eff, key=lambda s: ctx.meta['calls'].index(s)))}")
-        s = [f"Pooled over all skimmers, " + "; ".join(compare(x, vs, *eff[x]) for x in others) + "."]
+        s = [f"Pooled over all skimmers, " + "; ".join(compare(x, vs, *eff[x]) for x in others) + "." +
+             power_adjusted(ctx, others, vs, eff)]
         for x in others:
             reg = regional_list(ctx, band, x)
             if len(reg) >= 2:
@@ -881,6 +933,11 @@ def appendices(ctx):
         "least half of those bins had spots on two or more bands, and a one-band hour when at most one did. Two-band "
         "hours are expected of single-op all-band entries (2BSIQ) and of M/2 and M/M, and are compared only between "
         f"entries of the same kind less than {NEAR_KM:,} km apart, where propagation is much the same.",
+        "<b>Power.</b> Each station is taken to run its category's limit: 1,500 W for high power, 100 W for low "
+        "power and 5 W for QRP (the CQ, ARRL and NAQP limits). Low power and QRP are single-op categories here; "
+        "multi-op entries are high power, and every entry in a low-power-only contest (NAQP) is 100 W. Where stations "
+        "differ, the power-adjusted difference is the measured one minus 10·log10 of the ratio of their limits "
+        "(11.8 dB for 1,500 W against 100 W, 24.8 dB against 5 W, 13.0 dB for 100 W against 5 W).",
         "<b>Share of active skimmers.</b> For each hour, station, band and continent, the skimmers that heard the "
         "station divided by the skimmers active on that band and continent (those that spotted anyone calling CQ "
         "that hour, from the full RBN day), summed over the hours the station was heard on the band by at least "

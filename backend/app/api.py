@@ -197,7 +197,11 @@ def _station(s, contest, user):
     if pos.get("kind") in ("state", "section") and pos.get("value") and not b["value"]:
         raise HttpError(400, f"{call}: '{pos['value']}' is not a known {pos['kind']}")
     lat, lon, label = b["lat"], b["lon"], b["label"]
-    return {"call": call, "category": {"type": cat["type"], "band": band if cat["type"] == "sosb" else None},
+    power = cat.get("power") if cat.get("power") in ("high", "low", "qrp") else "high"
+    if cat["type"] not in ("soab", "sosb"):
+        power = "high"   # low power and QRP are offered for single-op entries only
+    return {"call": call, "category": {"type": cat["type"], "band": band if cat["type"] == "sosb" else None,
+                                       "power": power},
             "position": {"kind": b["kind"], "value": b["value"][:6], "source": b["source"]}, "lat": lat, "lon": lon,
             "position_label": label, "position_note": b["note"], "cabrillo": cab or None}
 
