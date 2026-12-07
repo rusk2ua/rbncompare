@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (power categories, Figure 3 layout)
+## 2026.12.07 (power categories, Figure 3 layout)
 
 - Power categories: single-op entries can be entered as high power (1500 W, the default), low power (100 W) or QRP (5 W); a new Power choice on the form, also read from a Cabrillo log's CATEGORY-POWER line. Multi-op entries are taken as high power. NAQP contests are low power only, so every NAQP entry is taken as 100 W (new calendar field `max_power`). Each station is assumed to run its category's limit (from the CQ, ARRL, NAQP and Stew Perry rules, checked 2026-12-07). Reports say so; when the stations compared are in different power categories, signal comparisons also give the difference after allowing for power (11.8 dB for 1500 W against 100 W, 24.8 dB against 5 W, 13.0 dB for 100 W against 5 W). The stations table carries each station's power and watts.
 - Multi-op low power, where the contest has it: each calendar entry can list the power categories its multi-op entries may enter (`multi_power`, default first); the form offers them and a log's CATEGORY-POWER is kept when the contest allows it. From the rules (checked 2026-12-07): Multi-Single low power in CQ WW (CW, SSB, RTTY), CQ WPX, ARRL DX, ARRL 10 m, ARRL 160 m, RTTY Roundup and Sweepstakes; Multi-One and Multi-Multi low power in the All Asian DX and NYQP; multi-op high, low or QRP in the Stew Perry; IARU HF Multi-Two is low power only (and its Multi-Single high power only). CQ 160, WAE and the other multi types stay high power. The calendar check rejects malformed power fields.
