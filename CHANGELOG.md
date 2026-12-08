@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.08 (map hover distances)
+
+- Interactive maps: hovering a skimmer now gives its distance and bearing from the station plotted (on the "louder" map, from both stations of the pair), not from the station the map is centered on. Thanks to a user for the report.
+
 ## 2026.12.07 (logs compared with the RBN)
 
 - When a Cabrillo log is supplied, section 4 (CQ time) gains "Logs compared with the RBN": per station and band, QSOs, minutes with QSOs in the log and minutes spotted by the RBN (5-minute slots), with the spotted share of the logged time. A sentence reads each band: spotted time at least 80% of the logged time looks like running, at most 40% like search and pounce (or CQs the skimmers didn't decode), in between a mix; bands with under 30 minutes of QSOs aren't read. A note explains that a logged station's spots are kept only within 10 minutes of a QSO on that band, so long unanswered CQ stretches aren't counted. Until now this comparison was only in the Excel and CSV downloads (`log_vs_rbn`).

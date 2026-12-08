@@ -127,7 +127,7 @@ def _stations(T, meta, lat0, lon0):
     out = []
     for r in st.itertuples():
         x, y = forward(r.lat, r.lon, lat0, lon0)
-        out.append((r.call, float(x), float(y)))
+        out.append((r.call, float(x), float(y), float(r.lat), float(r.lon)))
     return out
 
 
@@ -200,9 +200,11 @@ def map_data(T, meta):
         "calls": calls, "colors": [charts.COLORS[i % 5] for i in range(len(calls))], "bands": bands,
         "reference": meta.get("reference"), "headline": hb,
         "hours": [f"{day[h]} {h:%H}00Z" for h in hours], "hoursUtc": [int(h.timestamp() * 1000) for h in hours],
-        "sk": [[s, round(float(x)), round(float(y)), rg, round(float(k)), round(float(b))]
-               for s, x, y, rg, k, b in zip(sk.skimmer, sk.x, sk.y, sk.region, sk.km, sk.brg)],
-        "st": [[c, round(x), round(y)] for c, x, y in _stations(T, meta, lat0, lon0)],
+        "sk": [[s, round(float(x)), round(float(y)), rg, round(float(k)), round(float(b)), round(float(la), 4),
+                round(float(lo), 4)] for s, x, y, rg, k, b, la, lo in zip(sk.skimmer, sk.x, sk.y, sk.region, sk.km,
+                                                                       sk.brg, sk.lat, sk.lon)],
+        "st": [[c, round(x), round(y), round(la, 4), round(lo, 4)]
+               for c, x, y, la, lo in _stations(T, meta, lat0, lon0)],
         "reach": reach, "pairs": [list(p) for p in pairs], "louder": louder,
         "firstPair": list(hp[0]) if hp else (list(pairs[0]) if pairs else None),
         "landPng": base64.b64encode(land_png(lat0, lon0, R, 800)).decode(),
@@ -253,7 +255,7 @@ def _base(ax, lat0, lon0, R, px=420):
 
 def _station_marks(ax, stations, calls):
     import charts
-    for c, x, y in stations:
+    for c, x, y, *_ in stations:
         i = calls.index(c) if c in calls else 0
         ax.plot(x, y, marker="^", ms=6, mfc=charts.COLORS[i % 5], mec="#1b1b19", mew=0.6, zorder=5, ls="none")
 
@@ -400,6 +402,12 @@ function hex(c){return [1,3,5].map(i=>parseInt(c.slice(i,i+2),16))}
 function mix(a,b,t){const x=hex(a),y=hex(b);return 'rgb('+x.map((v,i)=>Math.round(v+(y[i]-v)*t)).join(',')+')'}
 function divColor(d,ca,cb){const t=Math.max(-1,Math.min(1,d/D.clipDb));const mid='#c9c8c2';
   return t>=0?mix(mid,ca,t):mix(mid,cb,-t)}
+// Great-circle distance (km) and initial bearing from a station to a skimmer, for the hover text: the map is
+// centered on the reference, but the distance that matters is from the station plotted.
+function from(c,k){const s=D.st.find(x=>x[0]===c);if(!s)return null;const r=Math.PI/180,p1=s[3]*r,p2=k[6]*r,
+  dl=(k[7]-s[4])*r,km=6371*Math.acos(Math.max(-1,Math.min(1,Math.sin(p1)*Math.sin(p2)+Math.cos(p1)*Math.cos(p2)*Math.cos(dl)))),
+  b=(Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl))/r+360)%360;
+  return `${fmt(Math.round(km))} km at ${Math.round(b)}° from ${c}`}
 function snrR(s){return 3+Math.max(0,Math.min(1,(s-3)/32))*6}
 function inv(x,y){const X=x/6371,Y=y/6371,rho=Math.max(Math.hypot(X,Y),1e-12),p0=D.center.lat*Math.PI/180,
   l0=D.center.lon*Math.PI/180,s=Math.sin(rho),c=Math.cos(rho);
@@ -517,8 +525,10 @@ function Map(fig){
   let hi=[];
   function hover(ev){hi.forEach(d=>d.c.classList.remove('hi'));hi=[];const h=nearest(ev);
     if(!h){tip.hidden=true;return}
-    const k=D.sk[h.best.s];let t=`<b>${h.near.map(d=>D.sk[d.s][0]).join(', ')}</b><br>${regionName[k[3]]||k[3]}, `+
-      `${fmt(k[4])} km at ${k[5]}° from ${D.center.call||'the map center'}`;
+    const k=D.sk[h.best.s],calls=kind==='reach'?[D.calls[st.call]]:D.pairs[st.pair],
+      dist=calls.map(c=>from(c,k)).filter(Boolean);
+    let t=`<b>${h.near.map(d=>D.sk[d.s][0]).join(', ')}</b><br>${regionName[k[3]]||k[3]}, `+
+      (dist.length?dist.join('<br>'):`${fmt(k[4])} km at ${k[5]}° from ${D.center.call||'the map center'}`);
     if(kind==='reach'){const per=D.calls.map((c,i)=>{const e=(reach[i+'/'+st.band+'/'+st.hour]||[]).find(x=>x[0]===h.best.s);
       return e?`${c}: ${e[1]} spot${e[1]>1?'s':''}, median ${e[2]} dB`:null}).filter(Boolean);t+='<br>'+per.join('<br>')}
     else{const p=D.pairs[st.pair],[n,d]=h.best.info;t+=`<br>${n} pairs: ${d>0?p[0]:p[1]} louder by ${Math.abs(d).toFixed(1)} dB (median)`;

@@ -174,6 +174,13 @@ def test_map_data():
     t = T["spots_kept"]
     want = set(t[(t.call == "K6LL") & (t.band == "15m") & (t.date.dt.floor("h") == "2026-11-28 15:00")].skimmer)
     assert k6 and k6 == want & set(sk)
+    # Hover text gives distances from the station plotted, not the map center: the positions in the data must
+    # reproduce each station's own distances in the spots (K1DG here, far from the N2IC-centered map).
+    import analysis
+    k1 = next(x for x in d["st"] if x[0] == "K1DG")
+    want = t[t.call == "K1DG"].groupby("skimmer").km.first()
+    got = {s[0]: float(analysis.km(k1[3], k1[4], s[6], s[7])) for s in d["sk"] if s[0] in want.index}
+    assert len(got) > 50 and max(abs(got[s] - want[s]) for s in got) < 2
     # An entry without a position: the map is centered on the next station that has one.
     st = FOUR()
     st[0]["lat"] = st[0]["lon"] = None
