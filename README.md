@@ -20,6 +20,7 @@ Sign in (invite only), pick a contest, enter calls, and download a report. The m
   - If a CW, RTTY or mixed contest covers that date, it is offered once all of its days are on file.
   - SSB contests are recognized and refused, because the RBN does not spot SSB.
   - Contests already on file are chosen from a drop-down.
+  - The calendar goes back to 2009 for the major DX contests (CQ WW CW, SSB and RTTY; CQ WPX CW, SSB and RTTY; ARRL DX CW and SSB; IARU HF; WAE CW, SSB and RTTY; CQ 160 CW; All Asian CW) and for Sweepstakes, ARRL 160 m and 10 m, the RTTY Roundup, NAQP and NYQP. Past years come from each contest's date rule (see [Editing the calendar](#editing-the-calendar)). The Stew Perry is listed for 2026 only.
 - **Stations.** Up to five calls; the first is the reference. Each call has:
   - a category (single op all band, single op single band, multi-single, multi-two, multi-multi, checklog); for single-band entries the band can be left to detection (the band with the most confirmed spots, or the most QSOs in the log);
   - a power category: high (1500 W, the default), low (100 W) or QRP (5 W) for single ops; for multi-ops, the categories the contest's rules offer that kind of multi (`multi_power` in the calendar, e.g. CQ WW Multi-Single low power, IARU HF Multi-Two low power only), otherwise high power. NAQP entries are low power. Each station is assumed to run its category's limit, and signal comparisons between different power categories also give the difference after allowing for power;
@@ -128,6 +129,8 @@ Each contest entry has these fields:
 - `source` (the rules page) and `checked` (the date you read it).
 
 `tools/check_calendar.py` validates the file, and `deploy.sh` and `update-calendar.sh` run it before publishing. Take dates and exchanges from the sponsor's own rules page.
+
+Past years (2009 on) were added by `tools/history_calendar.py`, which computes each contest's dates from its date rule ("last full weekend in November", "third Saturday in October", and so on; a full weekend is a Saturday and Sunday both in the month) and adds only the ids that are missing. Its entries say so in `notes`. The rules were read on 2026-12-08. A test checks that they reproduce every hand-checked entry, the dates printed in the sponsors' archived rules (CQ WW 2009 and 2012, CQ WW RTTY 2009, CQ WPX SSB 2009, CQ 160 2010, ARRL 160 2009, NYQP 2025) and ARRL's published calendar for 2028 to 2031. Other past years were not checked one by one: if a sponsor ever moved a contest off its rule, fix that entry by hand and the tool will leave it alone. Fields other than dates are copied from the current entry; CQ WW Multi-Single low power is left out before 2014, when it was added.
 
 ## What has and hasn't been checked
 

@@ -84,8 +84,11 @@ def request_extension(user, ev):
 
 
 def list_contests(user, ev):
+    """Contests with at least one day of RBN data (the form offers only those); the calendar goes back to 2009, so
+    sending all of it would be hundreds of entries."""
     have = contests.available_days()
-    return {"contests": [contests.public(c, have) for c in contests.load()], "days": sorted(have)}
+    return {"contests": [contests.public(c, have) for c in contests.load() if have & set(contests.days(c))],
+            "days": sorted(have)}
 
 
 def list_data(user, ev):

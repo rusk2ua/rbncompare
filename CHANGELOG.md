@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.08 (contest history back to 2009)
+
+- RBN uploads from past years are now recognized: the calendar goes back to 2009 (447 entries added, 475 in all). Major DX contests: CQ WW CW, SSB and RTTY; CQ WPX CW, SSB and RTTY; ARRL DX CW and SSB; IARU HF; WAE CW, SSB and RTTY; CQ 160 CW; All Asian DX CW. Also Sweepstakes CW and SSB, ARRL 160 m and 10 m, the RTTY Roundup, NAQP (CW, SSB, RTTY) and NYQP. Prompted by a user whose October 2025 NYQP upload wasn't recognized; days already uploaded are matched without uploading again.
+- The dates come from each contest's date rule (`tools/history_calendar.py`, rules read 2026-12-08), checked against every hand-checked entry, the dates in the sponsors' archived rules for several past years, and ARRL's published calendar. The 2026 calendar also gains the SSB weekends it lacked (CQ WPX SSB, ARRL DX SSB, NAQP SSB) and the January 2026 RTTY Roundup.
+- The site's contest list now sends only contests with RBN data on file, as the form offers only those.
+
 ## 2026.12.08 (map hover distances)
 
 - Interactive maps: hovering a skimmer now gives its distance and bearing from the station plotted (on the "louder" map, from both stations of the pair), not from the station the map is centered on. Thanks to a user for the report.

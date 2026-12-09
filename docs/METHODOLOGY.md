@@ -24,6 +24,7 @@ Contents:
 - **Skimmer positions.** From the RBN's node list (call, grid square, latitude, longitude), fetched when the day is loaded, with a bundled copy as a fallback. A skimmer is placed at the center of its grid square.
 - **Station positions.** From the form or the Cabrillo log, the most precise first: grid square, then ARRL/RAC section, then state or province (an approximate center). A state can span hundreds of km, so distances from a state-level position are good to a few hundred km.
 - **Geomagnetic data.** Kp, ap, solar flux and sunspot number from GFZ Potsdam, when it can be reached.
+- **Contest dates.** From the calendar (`calendar/contests.json`). Past years back to 2009 are computed from each contest's date rule; the README's "Editing the calendar" says how they were checked.
 - **Calls.** Spots are matched to the exact call entered. Portable and suffixed forms (CALL/1, CALL/P and so on) are counted and mentioned in the report but not merged.
 
 ## 2. Which spots are used
