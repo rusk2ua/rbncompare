@@ -923,3 +923,13 @@ class _FakeResp:
 
     def __exit__(self, *a):
         return False
+
+
+def test_unspotted_stations_sentence():
+    """Phone-only logs are explained; other stations with no spots are listed as not spotted."""
+    import narrative
+    m = {"not_heard": ["K2XYZ", "W1AW", "K3ABC"], "voice_only": ["K2XYZ", "K3ABC"]}
+    assert narrative.unspotted(m) == ("The logs of K2XYZ and K3ABC are all phone, which the RBN doesn't spot, so "
+                                      "they appear only in the log results. Not spotted in the contest window: W1AW.")
+    assert narrative.unspotted({"not_heard": ["W1AW"]}, " by the skimmers chosen") == (
+        "Not spotted in the contest window by the skimmers chosen: W1AW.")

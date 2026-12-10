@@ -258,7 +258,8 @@ def _cabrillo_summary(user, uid):
     return {"id": uid, "call": lg["call"], "category": lg["category"], "position": lg["position"],
             "position_best": {k: best[k] for k in ("kind", "value", "label")},
             "contest": lg["header"].get("CONTEST", ""), "qsos": len(q), "first": q.time.min(), "last": q.time.max(),
-            "bands": sorted(q.band.dropna().unique().tolist()), "bad_lines": lg["bad_lines"]}
+            "bands": sorted(q.band.dropna().unique().tolist()), "bad_lines": lg["bad_lines"],
+            "modes": {str(k): int(v) for k, v in q["mode"].astype(str).str.upper().value_counts().items()}}
 
 
 def _station(s, contest, user):

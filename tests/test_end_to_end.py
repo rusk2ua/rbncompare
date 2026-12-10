@@ -443,3 +443,52 @@ def test_three_logs_all_compared_with_the_reference(tmp_path):
     for kind in ("race", "gap", "activity"):
         assert f"data-kind='{kind}'" in page
     assert "id='loglive-data'" in page and "class='lgstatic'" in page
+
+
+def _phone_log(n=300):
+    """A made-up phone-only 15m log (Cabrillo mode PH), a QSO every 5 minutes from the contest start."""
+    import pandas as pd
+    t = pd.date_range("2026-11-28 12:00", periods=n, freq="5min")
+    return pd.DataFrame({"time": t, "band": "15m", "mode": "PH", "khz": 21300.0})
+
+
+def test_phone_only_log_is_explained(tmp_path):
+    """A station whose log is all phone has no spots (the RBN doesn't spot voice): the report counts it, says why
+    it isn't in the RBN sections, leaves it out of the log-vs-RBN table, the Europe ranks and the map picker."""
+    import maps
+    import outputs
+    k1 = _st("K1DG", "sosb", 43.7, -71.6, band="15m")
+    k1["log"] = _k1dg_log()
+    ph = _st("K2XYZ", "sosb", 42.8, -77.8, band="15m")
+    ph["log"] = _phone_log()
+    r = _run([_st("N2IC", "soab", 34.4, -106.1), k1, ph])
+    m = r["meta"]
+    assert m["voice_only"] == ["K2XYZ"] and m["not_heard"] == ["K2XYZ"] and m["log_voice_qsos"] == {"K2XYZ": 300}
+    assert "K2XYZ" not in set(r["tables"]["log_vs_rbn"].call)
+    text = _text(r)
+    assert text.count("K2XYZ's log is all phone, which the RBN doesn't spot") == 2   # short version and section 1
+    assert "3 stations," in text and "Logs were supplied for K1DG and K2XYZ" in text
+    assert "K2XYZ's log is all phone (300 QSOs)" in text
+    assert "of 2 for Europe" in text and "of 3 for Europe" not in text
+    d = maps.map_data(r["tables"], m)
+    assert d["calls"] == ["N2IC", "K1DG", "K2XYZ"] and d["heard"] == ["N2IC", "K1DG"]
+    page = outputs.build(r, ["html"], tmp_path, "t")["html"].read_text()
+    assert "heard.includes(c)" in page
+
+
+def test_mixed_log_sets_only_cw_against_spots():
+    """In a mixed log, phone QSOs don't confirm spots and aren't counted against them; the report says how many
+    were left out."""
+    import pandas as pd
+    import analysis
+    cw = _k1dg_log()
+    log = pd.concat([cw, _phone_log(50)], ignore_index=True)
+    assert len(analysis.spottable(log)) == len(cw)
+    assert len(analysis.spottable(log.drop(columns="mode"))) == len(log)   # no mode column: kept whole
+    k1 = _st("K1DG", "sosb", 43.7, -71.6, band="15m")
+    k1["log"] = log
+    r = _run([_st("N2IC", "soab", 34.4, -106.1), k1])
+    lv = r["tables"]["log_vs_rbn"].set_index("band").loc["15m"]
+    assert lv.qsos == len(cw[cw.band == "15m"]) and r["meta"]["log_voice_qsos"] == {"K1DG": 50}
+    assert r["meta"]["voice_only"] == []
+    assert "phone QSOs left out: K1DG 50" in _text(r)

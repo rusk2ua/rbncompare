@@ -384,6 +384,8 @@ function useLog(node, s, from) {
   node.dataset.logContest = (s.contest || '').trim().toUpperCase();
   node.dataset.logFirst = s.first || '';
   node.dataset.logLast = s.last || '';
+  node.dataset.logCall = (s.call || '').trim().toUpperCase();
+  node.dataset.logModes = JSON.stringify(s.modes || {});
   fillStation(node, s);
   st.className = 'cab-status ok';
   const b = s.position_best || {};
@@ -457,13 +459,29 @@ function logProblems(c) {
   const want = CABRILLO_TAG[c.id.replace(/-\d{4}(-\d\d)?$/, '')];
   const logs = $$('.station').filter((n) => n.dataset.cabrillo && $('.call', n).value.trim())
     .map((n) => ({call: $('.call', n).value.trim().toUpperCase(), tag: n.dataset.logContest || '',
-      first: n.dataset.logFirst, last: n.dataset.logLast}));
+      first: n.dataset.logFirst, last: n.dataset.logLast, logCall: n.dataset.logCall || '',
+      modes: JSON.parse(n.dataset.logModes || '{}')}));
   const start = utc(c.start), end = utc(c.end);
   for (const l of logs) {
     if (l.first && l.last && (utc(l.first) > end || utc(l.last) < start)) {
       out.push(`${l.call}'s log has no QSOs in ${c.name} (${c.start.slice(0, 10)}): its QSOs run from ${fmtDate(l.first)} to ${fmtDate(l.last)} UTC.`);
     } else if (want && l.tag && l.tag !== want) {
       out.push(`${l.call}'s log says CONTEST: ${l.tag}, not ${want} (${c.name}).`);
+    }
+  }
+  for (const l of logs) {
+    // A log for another station (CALLSIGN: header) would screen this station's spots against someone else's QSOs.
+    const parts = (x) => x.split('/');
+    if (l.logCall && l.logCall !== l.call && !parts(l.logCall).includes(l.call) && !parts(l.call).includes(l.logCall)) {
+      out.push(`The log in ${l.call}'s row is for ${l.logCall} (CALLSIGN: ${l.logCall}), so ${l.call} would be shown ` +
+        `with ${l.logCall}'s QSOs` + (c.logs_only ? '.' : ', and its spots checked against them.'));
+    }
+    // Cabrillo QSO modes (wwrof.org/cabrillo/cabrillo-qso-data): PH and FM are voice, which the RBN doesn't spot.
+    const n = Object.values(l.modes).reduce((a, b) => a + b, 0);
+    const voice = (l.modes.PH || 0) + (l.modes.FM || 0);
+    if (!c.logs_only && n && voice === n) {
+      out.push(`${l.call}'s log is all phone (${n.toLocaleString()} QSOs). The RBN doesn't spot phone, so ${l.call} ` +
+        'will appear only in the log results.');
     }
   }
   const tags = [...new Set(logs.map((l) => l.tag).filter(Boolean))];

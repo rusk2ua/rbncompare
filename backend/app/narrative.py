@@ -5,6 +5,28 @@ REGION_NAMES = {"EU": "Europe", "NA-E": "eastern North America", "NA-W": "wester
                 "SA": "South America", "AS": "Asia", "OC": "Oceania", "AF": "Africa"}
 
 
+def _and(xs):
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def unspotted(meta, where=""):
+    """Sentences on the stations with no spots: logs that are all phone first (the RBN doesn't spot voice), then
+    any others. where: ' by the skimmers chosen' when not every region was."""
+    voice = [c for c in meta.get("voice_only", []) if c in meta["not_heard"]]
+    other = [c for c in meta["not_heard"] if c not in voice]
+    out = []
+    if len(voice) == 1:
+        out.append(f"{voice[0]}'s log is all phone, which the RBN doesn't spot, so {voice[0]} appears only in the "
+                   f"log results.")
+    elif voice:
+        out.append(f"The logs of {_and(voice)} are all phone, which the RBN doesn't spot, so they appear only in "
+                   f"the log results.")
+    if other:
+        out.append(f"Not spotted in the contest window{where}: {_and(other)}.")
+    return " ".join(out)
+
+
 def _cmp(db, se, a, b):
     """'A was 2.1 dB louder than B' / 'about even with' (difference inside 2 standard errors or under 0.5 dB)."""
     if abs(db) < max(0.5, 2 * se):
@@ -34,6 +56,7 @@ def findings(T, meta):
                        f"{hi.db:+.1f} dB in {REGION_NAMES.get(hi.rx_region, hi.rx_region)} but "
                        f"{lo.db:+.1f} dB in {REGION_NAMES.get(lo.rx_region, lo.rx_region)}.")
     tot = T["station_totals"].dropna(subset=["spots"])
+    tot = tot[tot.call.isin(meta["heard"])]
     if len(tot) >= 2:
         top = tot.sort_values("skimmers", ascending=False).iloc[0]
         out.append(f"{top.call} was heard by the most skimmers ({int(top.skimmers)}, including "
@@ -45,7 +68,7 @@ def findings(T, meta):
             f"{r.call} {r.total_active_h:.1f} h" for _, r in act.iterrows()) + ". The RBN only hears CQs, so "
             "searching-and-pouncing time does not count.")
     if meta["not_heard"]:
-        out.append("Not spotted by the RBN in the contest window: " + ", ".join(meta["not_heard"]) + ".")
+        out.append(unspotted(meta))
     return out
 
 
@@ -66,5 +89,7 @@ def caveats(T, meta):
     out.append("Positions (state, section or grid) only place stations in the distance bins; the same-skimmer "
                "comparisons do not use them.")
     if meta["mode"] == "MIXED":
-        out.append("This is a mixed-mode contest; only the CW and RTTY spots are analyzed (the RBN does not spot SSB).")
+        out.append("This is a mixed-mode contest; only the CW and RTTY spots are analyzed (the RBN does not spot SSB). "
+                   "Phone QSOs count in the log results (scores, rates, running), but only CW and RTTY QSOs are set "
+                   "against the spots.")
     return out

@@ -150,6 +150,18 @@ def corroborated(g):
     return pd.Series(ok, index=g.index)
 
 
+# Cabrillo QSO-line modes (wwrof.org/cabrillo/cabrillo-qso-data, "mo": CW, PH, FM, RY, DG; read 2026-12-10). The RBN
+# spots CW and RTTY, never voice, so phone and FM QSOs can't be set against spots.
+VOICE_MODES = {"PH", "FM"}
+
+
+def spottable(log):
+    """The QSOs the RBN could have spotted (not phone or FM). Logs without a mode column are kept whole."""
+    if log is None or "mode" not in log:
+        return log
+    return log[~log["mode"].astype(str).str.upper().isin(VOICE_MODES)]
+
+
 def in_log(g, log):
     """Spot is within 10 minutes of a logged QSO on the same band."""
     out = pd.Series(False, index=g.index)
@@ -237,7 +249,7 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
         if not m.any():
             continue
         if log is not None and len(log):
-            t.loc[m, "check"] = in_log(t[m], log)
+            t.loc[m, "check"] = in_log(t[m], spottable(log))
         else:
             t.loc[m, "check"] = pd.concat([corroborated(g) for _, g in t[m].groupby("band")])
     for c in CALLS:
@@ -464,12 +476,20 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
     T["geomagnetic"] = geomag
 
     # ---------- 9. logs ----------
-    lrows, trows = [], []
+    # Only CW and RTTY QSOs are set against the spots. A log that is all phone has nothing to compare (the station
+    # is in the log sections only); a mixed log's phone QSOs are counted in log_voice_qsos.
+    lrows, trows, voice_only, voice_qsos = [], [], [], {}
     for c in CALLS:
         log = st[c].get("log")
         if log is None:
             continue
-        lw = log[(log.time >= START) & (log.time < END)]
+        lall = log[(log.time >= START) & (log.time < END) & log.band.isin(bands)]
+        lw = spottable(lall)
+        if len(lall) > len(lw):
+            voice_qsos[c] = int(len(lall) - len(lw))
+        if len(lall) and not len(lw):
+            voice_only.append(c)
+            continue
         q = lw.groupby("band").size()
         spotted = t[t.call == c].groupby("band").bin5.nunique().mul(5)
         lmin = lw.assign(b5=lw.time.dt.floor("5min")).groupby("band").b5.nunique().mul(5)
@@ -503,7 +523,8 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
 
     meta = dict(contest=contest["name"], contest_id=contest["id"], mode=contest["mode"], start=str(START),
                 end=str(END), bands=bands, calls=CALLS, reference=ref, heard=heard,
-                not_heard=[c for c in CALLS if c not in heard], spots_kept=int(len(t)),
+                not_heard=[c for c in CALLS if c not in heard], voice_only=voice_only, log_voice_qsos=voice_qsos,
+                spots_kept=int(len(t)),
                 spots_dropped=int(len(T["spots_dropped"])), regions=regions,
                 region_excluded={k: int(v) for k, v in region_excluded.items()})
     return {"tables": T, "meta": meta}

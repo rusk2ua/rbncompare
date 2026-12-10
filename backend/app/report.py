@@ -309,7 +309,7 @@ def header(ctx):
     last = ctx.end - pd.Timedelta(minutes=1)
     when = (f"{ctx.start.day}–{last.day} {last:%B %Y}" if ctx.start.month == last.month
             else f"{ctx.start:%-d %B} – {last:%-d %B %Y}")
-    logs = [c for c in ctx.calls if ctx.haslog.get(c)]
+    logs = [c for c in m["calls"] if ctx.haslog.get(c)]
     src = ("RBN data only (no logs)" if not logs else
            f"RBN data, with Cabrillo logs for {joinand(logs)}")
     total = int(len(ctx.T["spots_kept"]))
@@ -329,16 +329,18 @@ def short_version(ctx):
     T = ctx.T
     k = T["spots_kept"]
     out = [("h2", "The short version")]
-    logs = [c for c in ctx.calls if ctx.haslog.get(c)]
-    out.append(("p", f"{plural(len(ctx.calls), 'station')}, {ctx.hours:.0f} hours, and {n(len(k))} automatic signal "
+    logs = [c for c in ctx.meta["calls"] if ctx.haslog.get(c)]
+    out.append(("p", f"{plural(len(ctx.meta['calls']), 'station')}, {ctx.hours:.0f} hours, and {n(len(k))} automatic signal "
                      f"reports from {n(k.skimmer.nunique())} " +
                      (f"{ctx.region_phrase()}" if ctx.region_phrase() else "skimmers worldwide") +
                      f". Stations are compared only where the "
                      f"same skimmer heard them on the same band at nearly the same time, so differences in skimmers, "
                      f"propagation and time of day cancel out. " +
+                     (narrative.unspotted(ctx.meta, "" if ctx.all_regions else " by the skimmers chosen") + " "
+                      if ctx.meta["not_heard"] else "") +
                      ("No logs were used, so this shows how loud each station was and when it was calling CQ, not how "
                       "many contacts it made." if not logs else
-                      f"Logs were supplied for {joinand(logs)}; their spots were checked against the QSOs.")))
+                      f"Logs were supplied for {joinand(logs)}; spots were checked against the QSOs.")))
     bullets = []
     # loudest per shared band (up to three bands)
     for band in ctx.shared_bands()[:3]:
@@ -435,8 +437,7 @@ def stations_section(ctx):
         text += (f" The band for {joinand(det)} was not given, so it was detected from where "
                  f"{'it was' if len(det) == 1 else 'they were'} heard (or from the log).")
     if ctx.meta["not_heard"]:
-        text += (f" Not spotted in the contest window" + ("" if ctx.all_regions else " by the skimmers chosen") +
-                 f": {joinand(ctx.meta['not_heard'])}.")
+        text += " " + narrative.unspotted(ctx.meta, "" if ctx.all_regions else " by the skimmers chosen")
     out.append(("p", e(text)))
     out.append(("p", e(loc)))
     return out
@@ -744,10 +745,9 @@ def log_section(ctx, k, figs=None):
     figs = figs or {}
     T = ctx.T
     lv = T.get("log_vs_rbn")
-    if lv is None or not len(lv):
-        return []
-    lv = lv[(lv.qsos > 0) | (lv.rbn_spotted_min > 0)]
-    if not len(lv):
+    if lv is not None and len(lv):
+        lv = lv[(lv.qsos > 0) | (lv.rbn_spotted_min > 0)]
+    if (lv is None or not len(lv)) and not ctx.meta.get("voice_only"):
         return []
     out = [("h3", f"4.{k} What the logs show"),
            ("p", "A log shows every QSO: when, on which band, with whom, and (from the frequency) whether it was made "
@@ -755,7 +755,14 @@ def log_section(ctx, k, figs=None):
                  "calling CQ, and how loud it was. Together they show how each station used its time, and what that "
                  "time was worth.")]
     out += log_core(ctx, figs)
-    out += log_vs_rbn_blocks(ctx, lv)
+    if lv is not None and len(lv):
+        out += log_vs_rbn_blocks(ctx, lv)
+    voice = ctx.meta.get("voice_only") or []
+    if voice:
+        k = ctx.meta.get("log_voice_qsos") or {}   # QSOs in the contest period, as in the table above
+        out.append(("p", e(" ".join(
+            f"{c}'s log is all phone" + (f" ({n(k[c])} QSOs)" if c in k else "") + ", which the RBN doesn't spot, "
+            f"so there are no spots to set against it." for c in voice))))
     return out
 
 
@@ -861,8 +868,11 @@ def log_vs_rbn_blocks(ctx, lv):
             ([n(runmin.get((r.call, r.band), 0))] if runmin else []) +
             [n(r.rbn_spotted_min), f"{100 * r.rbn_spotted_min / r.log_active_min:.0f}%" if r.log_active_min else "–"]
             for r in lv.itertuples()]
+    vq = {c: v for c, v in (ctx.meta.get("log_voice_qsos") or {}).items() if c in set(lv.call)}
     out += [("p", "The log against the RBN. Minutes the station was spotted calling CQ, against minutes with QSOs and "
-                  "(from the log's frequencies) minutes with QSOs made running:"),
+                  "(from the log's frequencies) minutes with QSOs made running" +
+             (". Only CW and RTTY QSOs are counted here, since the RBN doesn't spot phone (phone QSOs left out: " +
+              ", ".join(f"{e(c)} {n(v)}" for c, v in vq.items()) + "):" if vq else ":")),
             ("table", ["Station", "Band", "QSOs", "Minutes with QSOs (log)"] +
              (["Minutes running (log)"] if runmin else []) + ["Minutes spotted (RBN)", "Spotted as share of log"],
              rows, [1, 0.7, 0.7, 1.2] + ([1.2] if runmin else []) + [1.2, 1.1])]
@@ -1102,10 +1112,11 @@ def takeaways(ctx):
                               f"heading and take-off angle there first.")
             if len(bl) >= 3:
                 break
-        if c in tot.index and len(tot) > 1 and ctx.eu:
-            rk = int(tot.eu_skimmers.rank(ascending=False, method="min")[c])
+        th = tot.dropna(subset=["spots"])
+        if c in th.index and len(th) > 1 and ctx.eu:
+            rk = int(th.eu_skimmers.rank(ascending=False, method="min")[c])
             bl.append(f"Heard by {n(tot.loc[c, 'skimmers'])} skimmers, {n(tot.loc[c, 'eu_skimmers'])} in Europe "
-                      f"(rank {rk} of {len(tot)} for Europe).")
+                      f"(rank {rk} of {len(th)} for Europe).")
         elif c in tot.index:
             bl.append(f"Heard by {n(tot.loc[c, 'skimmers'])} skimmers in the regions chosen.")
         if c in op.index:

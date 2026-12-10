@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.12.10 (phone logs in mixed-mode contests)
+
+- A station whose log is all phone (Cabrillo mode PH or FM) is no longer dropped without explanation in contests compared with the RBN. The RBN doesn't spot voice, so such a station has no spots.
+  - The short version now counts every station entered and says why the phone-only station is in the log results only.
+  - The log-versus-RBN table leaves it out and says why, instead of reading its unspotted time as search and pounce.
+- In mixed logs, only CW and RTTY QSOs confirm spots and are counted against them. The report says how many phone QSOs were left out.
+- "Logs were supplied for…" lists every station with a log, not only those spotted.
+- Europe ranks in the take-aways ("rank 2 of 4") count only stations that were spotted.
+- In the web page, the reach map's Station list offers only stations with spots.
+- Before a run, the form warns when an uploaded log's CALLSIGN: is another station's, which can happen when a call is retyped in a row that already has a log. It also warns when a log is all phone in a contest compared with the RBN.
+
 ## 2026.12.10 (sponsors' public logs)
 
 - When a station has no uploaded log, the form looks for that station's log on the sponsor's public-log pages before the run. If it finds one, it asks whether to use it, and only then fetches it. A fetched log is kept like an uploaded one and counts toward the daily Cabrillo limit.

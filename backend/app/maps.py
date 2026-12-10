@@ -198,6 +198,8 @@ def map_data(T, meta):
     return {
         "center": {"lat": round(lat0, 3), "lon": round(lon0, 3), "call": ccall}, "R": R,
         "calls": calls, "colors": [charts.COLORS[i % 5] for i in range(len(calls))], "bands": bands,
+        # Only stations with spots can be chosen (colors stay by entry order, as in the other charts).
+        "heard": [c for c in calls if c in set(t.call)],
         "reference": meta.get("reference"), "headline": hb,
         "hours": [f"{day[h]} {h:%H}00Z" for h in hours], "hoursUtc": [int(h.timestamp() * 1000) for h in hours],
         "sk": [[s, round(float(x)), round(float(y)), rg, round(float(k)), round(float(b)), round(float(la), 4),
@@ -431,8 +433,9 @@ function Map(fig){
   const kind=fig.dataset.kind, box=fig.querySelector('.mapbox'), cv=box.querySelector('canvas'),
     svg=box.querySelector('svg'), tip=box.querySelector('.maptip'), sum=fig.querySelector('.mapsum'),
     leg=fig.querySelector('.maplegend'), ctl=fig.querySelector('.mapctl');
-  const st={band:D.headline?D.bands.indexOf(D.headline)+1:0, call:Math.max(0,D.calls.indexOf(D.reference)), hour:0,
-    pair:0};
+  const heard=D.heard||D.calls;
+  const st={band:D.headline?D.bands.indexOf(D.headline)+1:0,
+    call:D.calls.indexOf(heard.includes(D.reference)?D.reference:heard[0]), hour:0, pair:0};
   let dots=[], timer=null;
   function sel(label,opts,val,on){const l=document.createElement('label');l.textContent=label+' ';
     const s=document.createElement('select');opts.forEach(([v,t])=>{const o=document.createElement('option');
@@ -440,7 +443,7 @@ function Map(fig){
     ctl.appendChild(l);return s}
   let pairSel=null;
   if(kind==='reach'){
-    sel('Station',D.calls.map((c,i)=>[i,c]),st.call,v=>{st.call=v;draw()});
+    sel('Station',D.calls.map((c,i)=>[i,c]).filter(([,c])=>heard.includes(c)),st.call,v=>{st.call=v;draw()});
     sel('Band',[[0,'All bands']].concat(D.bands.map((b,i)=>[i+1,b])),st.band,v=>{st.band=v;draw()});
     const l=document.createElement('label');l.textContent='Hour ';const r=document.createElement('input');
     r.type='range';r.min=0;r.max=D.hours.length;r.value=0;r.setAttribute('aria-label','Hour (0 = all hours)');
