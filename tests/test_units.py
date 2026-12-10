@@ -576,7 +576,7 @@ def _score(lines, contest_id):
     head = b"START-OF-LOG: 3.0\nCALLSIGN: K2XYZ\n"
     log = cabrillo.parse(head + "\n".join(lines).encode() + b"\nEND-OF-LOG:\n")
     c = {"id": contest_id}
-    q, rules = logstats.enrich(log["qsos"], "K2XYZ", c, pd.Timestamp("2026-01-01"), pd.Timestamp("2027-01-01"))
+    q, rules = logstats.enrich(log["qsos"], "K2XYZ", c, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
     return logstats.summary("K2XYZ", q, rules, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
 
 
@@ -663,3 +663,16 @@ def test_zone_that_does_not_fit_the_country_is_flagged():
     lines += ["QSO: 14030 CW 2026-11-28 0300 K2XYZ 599 05 DL1ABC 599 08"]
     s = _score(lines, "cqww-cw-2026")
     assert s["zone_mismatch_calls"] == 1 and s["zone_mismatch"].startswith("TO4K (zone 8, looked up as France")
+
+
+def test_country_file_is_the_release_nearest_the_contest():
+    """2025 CQ WW SSB special calls (TO4K, TO2M: zone 8) are in CTY-3534 but were dropped by later releases, which
+    look them up as France and cost multipliers the checkers credited."""
+    import logstats
+    assert logstats.release_for(contests.get("cqww-ssb-2025")["start_dt"])[0] == 3534
+    assert logstats.release_for(contests.get("cqww-cw-2025")["start_dt"])[0] == 3534
+    assert logstats.release_for(contests.get("cqww-cw-2026")["start_dt"])[0] == 3639
+    assert "3534 (16 October 2025)" in logstats.use_cty(contests.get("cqww-ssb-2025")["start_dt"])
+    assert logstats.entity("TO4K")[1] != "France" and logstats.entity("TO4K")[2] == 8
+    logstats.use_cty(contests.get("cqww-cw-2026")["start_dt"])
+    assert logstats.entity("TO4K")[1] == "France"

@@ -708,6 +708,14 @@ def log_reading(c, g, tt=None):
     return text
 
 
+def cty_label(T):
+    import logstats
+    ls = T.get("log_summary")
+    if ls is not None and "cty_release" in ls and len(ls):
+        return ls.cty_release.iloc[0]
+    return logstats.CTY_RELEASE
+
+
 def score_table_blocks(T):
     import logreport
     import logstats
@@ -719,7 +727,7 @@ def score_table_blocks(T):
     match = [c for c, s in cl.iterrows() if pd.notna(s.get("claimed")) and s.claimed == s.score]
     near = [c for c, s in cl.iterrows() if pd.notna(s.get("claimed")) and s.claimed != s.score]
     note = ("Rescored by this tool from the log, before any log checking: dupes score nothing; countries, continents "
-            f"and zones from the {logstats.CTY_RELEASE}. ")
+            f"and zones from the {cty_label(T)}, the release dated nearest the contest. ")
     if match:
         note += f"The rescored score matches the claimed score for {joinand(match)}"
         note += (". " if not near else "; ")

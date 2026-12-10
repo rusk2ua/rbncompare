@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.10 (country file by contest date)
+
+- Rescoring uses the bundled Contest Country Files release dated nearest the contest's start: CTY-3534 (16 October 2025) is added beside CTY-3639 (30 November 2026). The 2025 CQ WW SSB special calls TO4K and TO2M (zone 8) are in 3534 but were dropped by later releases, which look them up as France. With 3534, the 2025 SSB logs of K1LZ, N2IC, W9RE and K5TR match the official zones (K5TR two more) and come within 0 to 6 countries above the official counts before log checking; W9RE's rescored score equals its claimed score. The report names the release it used.
+
 ## 2026.12.10 (every log compared; bands running at once; interactive log figures)
 
 - SSB contests can now be compared from the logs alone. The RBN doesn't spot SSB, so these contests were refused; they are now listed under "SSB: compared from the logs only", need a Cabrillo log for every station, and get a log comparison: rescored scores and the race, where each difference came from, running and search and pounce, bands running at once, the interactive log figures and each station's takeaways. Nothing on signal, reach or CQ time. Checked on the 2025 CQ WW SSB logs of K1LZ, N2IC, W9RE and K5TR.

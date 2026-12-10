@@ -136,8 +136,8 @@ def caveats(T, meta):
     items += [f"Running is read from the logged frequency (within {logstats.RUN_KHZ} kHz of the QSO before or "
               "after on the band). "
               "Logs that record only the band edge can't be read this way.",
-              "The country file is the current one, not the contest's: special calls that later releases drop can "
-              "cost a few multipliers (flagged in the score note)."]
+              "The country file is the bundled release dated nearest the contest, which may still miss a special "
+              "call (flagged in the score note)."]
     return items
 
 
@@ -146,7 +146,7 @@ def method(T, meta):
     import report as r
     return [
         rescoring_text(meta),
-        f"<b>Countries and zones.</b> {r.e(ls.CTY_RELEASE)} (AD1C, www.country-files.com). The zone is the one in "
+        f"<b>Countries and zones.</b> {r.e(r.cty_label(T))} (AD1C, www.country-files.com), the bundled release dated nearest the contest. The zone is the one in "
         "the received exchange.",
         f"<b>Running.</b> A QSO is running when its frequency is within {ls.RUN_KHZ} kHz of the QSO before or after "
         f"it on the same band, within {ls.RUN_GAP_MIN} minutes. A run frequency is held from one run QSO to the next "
