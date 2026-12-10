@@ -90,7 +90,13 @@ def public(c, have=None):
     return {k: c.get(k) for k in ("id", "name", "mode", "start", "end", "bands", "exchange", "location", "source",
                                    "checked", "notes", "max_power", "multi_power")} | {
         "days": need, "missing_days": missing, "ready": not missing and c["mode"] in ANALYZED_MODES,
-        "analyzed": c["mode"] in ANALYZED_MODES, "logs_only": c["mode"] in LOGS_ONLY_MODES}
+        "analyzed": c["mode"] in ANALYZED_MODES, "logs_only": c["mode"] in LOGS_ONLY_MODES,
+        "public_logs": _public_logs(c["id"])}
+
+
+def _public_logs(contest_id):
+    import publiclogs
+    return publiclogs.source(contest_id)
 
 
 def get(contest_id):

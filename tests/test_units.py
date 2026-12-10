@@ -873,3 +873,53 @@ def test_every_scored_contest_has_a_scoring_note():
     for k, v in logstats.SCORING.items():
         t = logsonly.rescoring_text({"contest_id": f"{k}-2026", "contest": v["name"]})
         assert t.startswith("<b>Scoring.</b>") and "Not coded" not in t, k
+
+
+def test_public_log_addresses():
+    """Where each sponsor publishes logs (checked 2026-12-10): ARRL's showpubliclog.php, the CQ sites' /publiclogs/
+    folders (/ written as -); NAQP publishes none."""
+    import publiclogs
+    c = lambda i, d: {"id": i, "start": d}
+    assert publiclogs.url(c("arrldx-cw-2026", "2026-02-21T00:00Z"), "K3LR") == \
+        "https://contests.arrl.org/showpubliclog.php?cn=dxcw&yr=2026&call=K3LR"
+    assert publiclogs.url(c("ss-ssb-2025", "2025-11-15T21:00Z"), "KL7/K2XYZ").endswith("cn=ssph&yr=2025&call=KL7%2FK2XYZ")
+    assert publiclogs.url(c("cqww-ssb-2025", "2025-10-25T00:00Z"), "9A/DL3NC") == \
+        "https://cqww.com/publiclogs/2025ph/9a-dl3nc.log"
+    assert publiclogs.url(c("cqwpx-rtty-2026", "2026-02-14T00:00Z"), "K2XYZ") == \
+        "https://cqwpxrtty.com/publiclogs/2026/k2xyz.log"
+    assert publiclogs.source("naqp-cw-2026-01") is None and publiclogs.url(c("naqp-cw-2026-01", "2026-01-10"), "K2XYZ") is None
+    assert contests.public(contests.get("cqww-cw-2025"), have=set())["public_logs"] == "cqww.com"
+
+
+def test_public_log_is_offered_and_kept_like_an_upload(tmp_path, monkeypatch):
+    """The form asks which calls have a public log; one the user accepts is kept as their uploaded log and can be used
+    in a job. A log is used only when its CALLSIGN: matches."""
+    import publiclogs
+    monkeypatch.setattr(storage, "LOCAL_ROOT", tmp_path)
+    log = (b"START-OF-LOG: 3.0\nCONTEST: CQ-WW-CW\nCALLSIGN: K2XYZ\nLOCATION: WNY\n"
+           b"QSO: 14025 CW 2025-11-29 0000 K2XYZ 599 05 DL1ABC 599 14\nEND-OF-LOG:\n")
+    monkeypatch.setattr(publiclogs.urllib.request, "urlopen", lambda req, timeout: _FakeResp(
+        log if "k2xyz.log" in req.full_url else b"<!DOCTYPE html><title>Page not found</title>"))
+    r = api.handle(ev("POST", "/api/publiclogs/check", body={"contest": "cqww-cw-2025", "calls": ["K2XYZ", "N2XYZ"]}))
+    assert json.loads(r["body"]) == {"source": "cqww.com", "found": ["K2XYZ"]}
+    r = api.handle(ev("POST", "/api/publiclogs", body={"contest": "cqww-cw-2025", "call": "K2XYZ"}))
+    s = json.loads(r["body"])
+    assert r["statusCode"] == 200 and s["call"] == "K2XYZ" and s["qsos"] == 1 and s["source"] == "cqww.com"
+    r = api.handle(ev("POST", "/api/publiclogs", body={"contest": "cqww-cw-2025", "call": "N2XYZ"}))
+    assert r["statusCode"] == 404
+    monkeypatch.setattr(publiclogs.urllib.request, "urlopen", lambda req, timeout: _FakeResp(log))
+    assert publiclogs.fetch(contests.get("cqww-cw-2025"), "K2XY") is None   # a log for another call isn't used
+
+
+class _FakeResp:
+    def __init__(self, data):
+        self.data = data
+
+    def read(self, n=-1):
+        return self.data[:n] if n >= 0 else self.data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False

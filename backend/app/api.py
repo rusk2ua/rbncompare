@@ -195,9 +195,55 @@ def cty_ingest(user, ev):
     return r
 
 
+def public_log_check(user, ev):
+    """Which of these calls have a public log from the contest's sponsor: {"source": site, "found": [calls]}.
+    Nothing is kept; POST /api/publiclogs fetches one for the comparison when the user accepts it."""
+    import publiclogs
+    from concurrent.futures import ThreadPoolExecutor
+    b = body(ev)
+    try:
+        c = contests.get(str(b.get("contest", "")))
+    except KeyError:
+        raise HttpError(400, "unknown contest")
+    calls = [str(x).strip().upper() for x in (b.get("calls") or [])][:MAX_STATIONS]
+    src = publiclogs.source(c["id"])
+    if not src or not calls:
+        return {"source": src, "found": []}
+    with ThreadPoolExecutor(max_workers=len(calls)) as ex:
+        got = list(ex.map(lambda x: publiclogs.fetch(c, x) is not None, calls))
+    return {"source": src, "found": [x for x, ok in zip(calls, got) if ok]}
+
+
+def public_log_fetch(user, ev):
+    """Fetch the sponsor's public log for one call and keep it like an uploaded log; returns its summary."""
+    import publiclogs
+    b = body(ev)
+    try:
+        c = contests.get(str(b.get("contest", "")))
+    except KeyError:
+        raise HttpError(400, "unknown contest")
+    call = str(b.get("call", "")).strip().upper()
+    data = publiclogs.fetch(c, call)
+    if data is None:
+        raise HttpError(404, f"no public log for {call} from {publiclogs.source(c['id']) or 'the sponsor'}")
+    try:
+        db.take(user["sub"], "cab", unlimited=user["admin"])
+    except db.QuotaExceeded:
+        raise HttpError(429, f"daily limit reached ({db.LIMITS['cab']} Cabrillo files per day)")
+    uid = uuid.uuid4().hex
+    storage.put_bytes(f"users/{user['sub']}/cabrillo/{uid}.log", data, "text/plain")
+    usage.save("publiclog", {"user": usage.user_id(user["sub"]), "contest": c["id"]})
+    out = _cabrillo_summary(user, uid)
+    out["source"] = publiclogs.source(c["id"])
+    return out
+
+
 def cabrillo_summary(user, ev):
+    return _cabrillo_summary(user, ev["pathParameters"]["id"])
+
+
+def _cabrillo_summary(user, uid):
     import cabrillo
-    uid = ev["pathParameters"]["id"]
     if not ID_RE.match(uid):
         raise HttpError(404, "no such log")
     key = f"users/{user['sub']}/cabrillo/{uid}.log"
@@ -367,6 +413,8 @@ ROUTES = {
     ("GET", "/api/uploads/{id}"): upload_status,
     ("POST", "/api/uploads/cabrillo"): new_cabrillo_upload,
     ("GET", "/api/cabrillo/{id}"): cabrillo_summary,
+    ("POST", "/api/publiclogs/check"): public_log_check,
+    ("POST", "/api/publiclogs"): public_log_fetch,
     ("POST", "/api/uploads/cty"): new_cty_upload,
     ("POST", "/api/cty/{id}"): cty_ingest,
     ("POST", "/api/jobs"): new_job,

@@ -368,24 +368,62 @@ async function uploadCabrillo(node, file) {
     const up = await api('POST', '/api/uploads/cabrillo', {filename: file.name, size: file.size});
     await postToS3(up.post, file);
     const s = await api('GET', `/api/cabrillo/${up.id}`);
-    node.dataset.cabrillo = up.id;
-    node.dataset.logContest = (s.contest || '').trim().toUpperCase();
-    node.dataset.logFirst = s.first || '';
-    node.dataset.logLast = s.last || '';
-    fillStation(node, s);
-    st.className = 'cab-status ok';
-    const b = s.position_best || {};
-    st.textContent = `${s.call}: ${s.qsos.toLocaleString()} QSOs, ${fmtDate(s.first)} to ${fmtDate(s.last)}` +
-      (s.contest ? ` (${s.contest})` : '') + '. Spots will be checked against this log. ' +
-      (b.kind && b.kind !== 'none'
-        ? `Location from the log: ${b.label}${b.kind === 'grid' ? ' (most precise)' : '; add the grid square if you know it'}.`
-        : 'The log gives no location; enter the grid square if you know it.');
+    useLog(node, s, '');
   } catch (e) {
     delete node.dataset.cabrillo;
     st.className = 'cab-status bad';
     st.textContent = e.message;
   }
   refreshUsage();
+}
+
+function useLog(node, s, from) {
+  // A log for this station, uploaded or fetched from the sponsor's public logs (from: 'Public log from cqww.com. ').
+  const st = $('.cab-status', node);
+  node.dataset.cabrillo = s.id;
+  node.dataset.logContest = (s.contest || '').trim().toUpperCase();
+  node.dataset.logFirst = s.first || '';
+  node.dataset.logLast = s.last || '';
+  fillStation(node, s);
+  st.className = 'cab-status ok';
+  const b = s.position_best || {};
+  st.textContent = from + `${s.call}: ${s.qsos.toLocaleString()} QSOs, ${fmtDate(s.first)} to ${fmtDate(s.last)}` +
+    (s.contest ? ` (${s.contest})` : '') + '. Spots will be checked against this log. ' +
+    (b.kind && b.kind !== 'none'
+      ? `Location from the log: ${b.label}${b.kind === 'grid' ? ' (most precise)' : '; add the grid square if you know it'}.`
+      : 'The log gives no location; enter the grid square if you know it.');
+}
+
+async function offerPublicLogs(c, stations, out) {
+  // Stations with no uploaded log whose sponsor publishes one: offer it before the run. True if any was added.
+  const noLog = stations.filter((s) => !s.cabrillo).map((s) => s.call);
+  if (!c.public_logs || !noLog.length) return false;
+  out.className = 'status';
+  out.textContent = `Looking for public logs at ${c.public_logs}…`;
+  let found = [];
+  try { found = (await api('POST', '/api/publiclogs/check', {contest: c.id, calls: noLog})).found || []; } catch (e) { found = []; }
+  out.textContent = '';
+  if (!found.length) return false;
+  const one = found.length === 1;
+  if (!window.confirm(`No log was uploaded for ${found.join(', ')}, but ${c.public_logs} publishes ${one ? 'its' : 'their'} ` +
+    `${c.name} log${one ? '' : 's'}.\n\nUse ${one ? 'it' : 'them'} in the analysis? Logs add scores, run and S&P, ` +
+    'off time and the race between stations.')) return false;
+  let added = false;
+  for (const call of found) {
+    const node = $$('.station').find((n) => $('.call', n).value.trim().toUpperCase() === call);
+    if (!node) continue;
+    try {
+      const s = await api('POST', '/api/publiclogs', {contest: c.id, call});
+      useLog(node, s, `Public log from ${s.source}. `);
+      added = true;
+    } catch (e) {
+      const st = $('.cab-status', node);
+      st.className = 'cab-status bad';
+      st.textContent = e.message;
+    }
+  }
+  refreshUsage();
+  return added;
 }
 
 function readStations() {
@@ -439,7 +477,7 @@ function logProblems(c) {
 async function runJob() {
   const out = $('#run-status');
   const c = currentContest();
-  const stations = readStations();
+  let stations = readStations();
   const formats = $$('#formats input:checked').map((i) => i.value);
   const regions = $$('#regions input:checked').map((i) => i.value);
   const logsOnly = !!(c && c.logs_only);
@@ -453,6 +491,7 @@ async function runJob() {
     out.textContent = 'Not run: ' + problems.join(' ');
     return;
   }
+  if (await offerPublicLogs(c, stations, out)) stations = readStations();
   const noLog = stations.filter((s) => !s.cabrillo).map((s) => s.call);
   if (logsOnly && noLog.length) {
     out.className = 'status bad';

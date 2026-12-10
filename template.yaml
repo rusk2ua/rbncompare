@@ -336,6 +336,8 @@ Resources:
         Cabrillo: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/cabrillo/{id}', Method: GET}}
         NewCty: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/uploads/cty, Method: POST}}
         Cty: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/cty/{id}', Method: POST}}
+        PublicLogCheck: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/publiclogs/check, Method: POST}}
+        PublicLog: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/publiclogs, Method: POST}}
         NewJob: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/jobs, Method: POST}}
         Jobs: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/jobs, Method: GET}}
         Job: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/jobs/{id}', Method: GET}}

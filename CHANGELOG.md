@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.10 (sponsors' public logs)
+
+- When a station has no uploaded log, the form looks for that station's log on the sponsor's public-log pages before the run. If it finds one, it asks whether to use it, and only then fetches it. A fetched log is kept like an uploaded one and counts toward the daily Cabrillo limit.
+  - ARRL (contests.arrl.org) has logs for ARRL DX, Sweepstakes, RTTY Roundup, 10 m, 160 m and IARU HF.
+  - The CQ sites have logs for CQ WW, CQ WPX, CQ WW RTTY, CQ WPX RTTY and CQ 160.
+  - NAQP publishes no logs.
+  - A log is used only when its CALLSIGN: matches the station.
+  - Logs appear only once the sponsor publishes them, usually with the results.
+
 ## 2026.12.10 (WPX, NAQP and Sweepstakes scoring)
 
 - CQ WPX (CW, SSB, RTTY), NAQP (CW, SSB, RTTY) and ARRL Sweepstakes (CW, Phone) logs are now scored, from the sponsors' 2026 rules.
