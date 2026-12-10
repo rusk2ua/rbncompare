@@ -444,3 +444,74 @@ def test_uploaded_days_find_their_contest():
     assert [c["id"] for c in contests.for_day("2025-10-19", cal)] == ["nyqp-2025"]
     assert "cqww-cw-2015" in [c["id"] for c in contests.for_day("2015-11-29", cal)]
     assert [c["mode"] for c in contests.for_day("2019-03-02", cal)] == ["SSB"]  # ARRL DX SSB: recognized, not analyzed
+
+
+def test_cty_lookup():
+    """Countries, continents and zones from the bundled Contest Country Files (release 3639)."""
+    import logstats
+    assert logstats.entity("DL1ABC")[1:] == ("Fed. Rep. of Germany", 14, "EU")
+    assert logstats.entity("VP2E/K2XYZ")[1] == "Anguilla" and logstats.entity("K2XYZ/VP9")[1] == "Bermuda"
+    assert logstats.entity("K2XYZ/4")[1] == "United States" and logstats.entity("K2XYZ/P")[1] == "United States"
+    assert logstats.entity("IT9ABC")[1] == "Sicily" and logstats.entity("UA9ABC")[3] == "AS"
+    assert "VER20261130" in (ROOT / "backend/app/data/cty.dat").read_text(encoding="latin-1")
+    assert "Permission is hereby granted" in (ROOT / "backend/app/data/cty_LICENSE.txt").read_text()
+
+
+def test_cabrillo_keeps_calls_and_exchanges():
+    log = cabrillo.parse(b"START-OF-LOG: 3.0\nCALLSIGN: K2XYZ\n"
+                         b"QSO: 14080 RY 2026-09-26 0001 K2XYZ 599 05 NY DL1ABC 599 14 DX\n"
+                         b"QSO: 14025 CW 2026-11-28 0002 K2XYZ 599 05 JA1XYZ 599 25 1\nEND-OF-LOG:\n")
+    q = log["qsos"]
+    assert list(q.call) == ["DL1ABC", "JA1XYZ"]
+    assert q.rcvd[0] == ("599", "14", "DX") and q.sent[1] == ("599", "05") and q.tx[1] == 1
+
+
+def _score(lines, contest_id):
+    import pandas as pd
+    import logstats
+    head = b"START-OF-LOG: 3.0\nCALLSIGN: K2XYZ\n"
+    log = cabrillo.parse(head + "\n".join(lines).encode() + b"\nEND-OF-LOG:\n")
+    c = {"id": contest_id}
+    q, rules = logstats.enrich(log["qsos"], "K2XYZ", c, pd.Timestamp("2026-01-01"), pd.Timestamp("2027-01-01"))
+    return logstats.summary("K2XYZ", q, rules, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
+
+
+QSOS = [("14025", "DL1ABC", "14", "DX"), ("14026", "G4XYZ", "14", "DX"), ("14027", "VE3ABC", "04", "ON"),
+        ("14028", "K1ABC", "05", "MA"), ("14029", "DL1ABC", "14", "DX"), ("21025", "XE1ABC", "06", "DX"),
+        ("21030", "JA1XYZ", "25", "DX")]
+
+
+def test_cqww_scoring_by_hand():
+    """CQ WW CW (cqww.com/rules.htm IV): 3 points other continent, 2 between NA countries, 0 own country, dupes
+    nothing; zones and countries per band. By hand: points 3+3+2+0+0+2+3 = 13; 20m 3 zones + 4 countries, 15m 2 + 2:
+    11 multipliers, 143 points."""
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} K2XYZ 599 05 {c} 599 {z}" for i, (f, c, z, _) in enumerate(QSOS)],
+               "cqww-cw-2026")
+    assert (s["points"], s["mult_zone"], s["mult_country"], s["mults"], s["score"], s["dupes"]) == (13, 5, 6, 11, 143, 1)
+
+
+def test_cqww_rtty_scoring_by_hand():
+    """CQ WW RTTY (cqwwrtty.com/rules.htm IV): 3 other continent, 2 same continent, 1 own country; W/VE QTHs are a
+    third multiplier per band. By hand: 3+3+2+1+0+2+3 = 14 points; 11 + 2 QTHs (ON, MA) = 13; 182."""
+    s = _score([f"QSO: {f} RY 2026-11-28 00{i:02d} K2XYZ 599 05 NY {c} 599 {z} {q}"
+                for i, (f, c, z, q) in enumerate(QSOS)], "cqww-rtty-2026")
+    assert (s["points"], s["mult_qth"], s["mults"], s["score"]) == (14, 2, 13, 182)
+
+
+def test_run_and_search_and_pounce():
+    """Held frequency = running; a new frequency each QSO = search and pounce."""
+    lines = [f"QSO: 14025 CW 2026-11-28 01{i:02d} K2XYZ 599 05 DL{i}AB 599 14" for i in range(10)]
+    lines += [f"QSO: {14100 + 7 * i} CW 2026-11-28 02{i:02d} K2XYZ 599 05 G{i}AB 599 14" for i in range(5)]
+    s = _score(lines, "cqww-cw-2026")
+    assert (s["run_qsos"], s["sp_qsos"]) == (10, 5)
+
+
+def test_admins_have_no_daily_limits():
+    """Admins are counted but never refused; others still are."""
+    for kind in db.LIMITS:
+        for _ in range(db.LIMITS[kind] + 5):
+            db.take("u-admin", kind, unlimited=True)
+        assert db.used_today("u-admin")[kind] == db.LIMITS[kind] + 5
+    with pytest.raises(db.QuotaExceeded):
+        for _ in range(db.LIMITS["rbn"] + 1):
+            db.take("u-not-admin", "rbn")

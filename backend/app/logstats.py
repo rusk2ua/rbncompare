@@ -1,0 +1,258 @@
+"""What a Cabrillo log adds to the RBN comparison: the score and where it came from, running against search and
+pounce, off time, and the race between two stations over the weekend.
+
+Countries, continents and CQ zones come from the Contest Country Files (cty.dat, release 3639 of 30 November 2026,
+www.country-files.com; MIT license, data/cty_LICENSE.txt). Scoring is coded for the contests in SCORING, from the
+sponsors' rules (checked 2026-12-09):
+  CQ WW DX CW and SSB (cqww.com/rules.htm, IV): different continents 3 points; same continent, different countries
+    1 point, but 2 points between different countries in North America; same country 0 points (still counts for
+    multipliers). Multipliers: zones and countries (DXCC plus WAE plus IG9/IH9), each once per band.
+  CQ WW RTTY (cqwwrtty.com/rules.htm, IV): different continents 3, same continent 2, same country 1. Multipliers:
+    zones, countries, and W/VE QTHs (48 contiguous states, DC, 14 Canadian areas), each once per band.
+Other contests get everything except points and multipliers. A dupe (same call on the same band) scores nothing.
+"""
+import pathlib
+import re
+
+import numpy as np
+import pandas as pd
+
+DATA = pathlib.Path(__file__).parent / "data"
+CTY_RELEASE = "Contest Country Files release 3639 (30 November 2026)"
+STATES = set("AL AZ AR CA CO CT DE FL GA ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR "
+             "PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split())
+# CQ WW RTTY's 14 Canadian areas (rules IV.C.3); NL and PE are the USPS forms of NF and PEI.
+CANADA = {"NB", "NS", "QC", "ON", "MB", "SK", "AB", "BC", "NT", "NWT", "NF", "NL", "LB", "NU", "YT", "PE", "PEI"}
+ALIASES = {"NWT": "NT", "NL": "NF", "PE": "PEI"}
+RUN_KHZ = 0.5       # a QSO within this of the one before or after it on the band, ...
+RUN_GAP_MIN = 15    # ... and within this many minutes, was made on a held (CQ) frequency
+OFF_MIN = 60        # CQ WW's off-time rule: 60 minutes or more with no QSO logged
+SCORING = {
+    "cqww-cw": dict(name="CQ WW", pts=dict(cont=3, same_cont=1, na=2, same=0), mults=("zone", "country")),
+    "cqww-ssb": dict(name="CQ WW", pts=dict(cont=3, same_cont=1, na=2, same=0), mults=("zone", "country")),
+    "cqww-rtty": dict(name="CQ WW RTTY", pts=dict(cont=3, same_cont=2, na=2, same=1),
+                      mults=("zone", "country", "qth")),
+}
+MULT_LABEL = {"zone": "zones", "country": "countries", "qth": "W/VE QTHs"}
+CONTINENTS = ["EU", "NA", "AS", "SA", "AF", "OC"]
+_CTY = None
+
+
+def cty():
+    """{"pre": {prefix: entity tuple}, "exact": {call: entity tuple}}; entity = (prefix, name, CQ zone, continent)."""
+    global _CTY
+    if _CTY is None:
+        pre, exact = {}, {}
+        for block in (DATA / "cty.dat").read_text(encoding="latin-1").split(";"):
+            f = [x.strip() for x in block.strip().split(":")]
+            if len(f) < 9:
+                continue
+            name, cq, cont, prim = f[0], int(f[1]), f[3], f[7].lstrip("*")
+            for a in f[8].replace("\n", " ").split(","):
+                m = re.match(r"\s*(=?)([A-Z0-9/]+)(.*)", a)
+                if not m:
+                    continue
+                eq, p, ov = m.groups()
+                z, c = re.search(r"\((\d+)\)", ov), re.search(r"\{(\w+)\}", ov)
+                (exact if eq else pre)[p] = (prim, name, int(z.group(1)) if z else cq, c.group(1) if c else cont)
+        _CTY = {"pre": pre, "exact": exact}
+    return _CTY
+
+
+def entity(call):
+    """(prefix, name, CQ zone, continent) for a call, or None. Portable forms: a short prefix part (VP2E/K2XYZ or
+    K2XYZ/VP9) decides; /P, /M, /QRP and the like are ignored; K2XYZ/4 stays in the home entity."""
+    db = cty()
+    call = call.upper().strip()
+    if call in db["exact"]:
+        return db["exact"][call]
+    parts = [p for p in call.split("/") if p and p not in ("P", "M", "MM", "AM", "QRP", "A", "B", "R", "LH")]
+    if not parts:
+        return None
+    base = max(parts, key=len)
+    others = [p for p in parts if p != base and not p.isdigit()]
+    c = min(others, key=len) if others else base
+    if c in db["exact"]:
+        return db["exact"][c]
+    for n in range(len(c), 0, -1):
+        if c[:n] in db["pre"]:
+            return db["pre"][c[:n]]
+    return None
+
+
+def rules_for(contest_id):
+    for k, v in SCORING.items():
+        if contest_id.startswith(k + "-"):
+            return v
+    return None
+
+
+def classify_run(q):
+    """True where the QSO was made on a held frequency (running): within RUN_KHZ of the QSO before or after it on the
+    same band, within RUN_GAP_MIN minutes. None for logs that don't record the actual frequency."""
+    if q.khz.round(0).isin([1800, 3500, 7000, 14000, 21000, 28000]).mean() > 0.5:
+        return pd.Series([None] * len(q), index=q.index, dtype=object)
+    run = pd.Series(False, index=q.index)
+    for _, x in q.groupby("band"):
+        k, t = x.khz.to_numpy(), x.time.to_numpy()
+        near = np.zeros(len(x), bool)
+        if len(x) > 1:
+            dk, dt = np.abs(np.diff(k)), np.diff(t) / np.timedelta64(1, "m")
+            ok = (dk <= RUN_KHZ) & (dt <= RUN_GAP_MIN)
+            near[1:] |= ok
+            near[:-1] |= ok
+        run[x.index] = near
+    return run
+
+
+def enrich(log, mycall, contest, start, end):
+    """The log's QSOs in the contest period, sorted, with entity, points, dupes, new multipliers and run flag."""
+    rules = rules_for(contest["id"])
+    q = log[(log.time >= start) & (log.time < end) & log.band.notna()].sort_values("time", kind="stable")
+    q = q.reset_index(drop=True)
+    me = entity(mycall)
+    ents = [entity(c) if c else None for c in q.get("call", pd.Series([""] * len(q)))]
+    q["country"] = [e[1] if e else None for e in ents]
+    q["continent"] = [e[3] if e else None for e in ents]
+    q["dupe"] = q.duplicated(["band", "call"]) if "call" in q else False
+    q["run"] = classify_run(q)
+    if rules is None or me is None or "rcvd" not in q:
+        q["pts"] = np.nan
+        q["new_mults"] = 0
+        return q, None
+    p = rules["pts"]
+    q["pts"] = [0 if d or e is None else p["same"] if e[0] == me[0] else
+                (p["na"] if me[3] == "NA" else p["same_cont"]) if e[3] == me[3] else p["cont"]
+                for e, d in zip(ents, q.dupe)]
+    rc = q.rcvd.map(lambda r: r[1:] if len(r) > 1 else r)  # drop the RST
+    q["zone"] = [int(r[0]) if r and r[0].isdigit() else (e[2] if e else None) for r, e in zip(rc, ents)]
+    q["qth"] = [ALIASES.get(r[1], r[1]) if len(r) > 1 and (r[1] in STATES or r[1] in CANADA) else None for r in rc]
+    ok = ~q.dupe
+    q["new_zone"] = ok & q.zone.notna() & ~q.duplicated(["band", "zone"]) if "zone" in rules["mults"] else False
+    q["new_country"] = ok & q.country.notna() & ~q.duplicated(["band", "country"])
+    q["new_qth"] = False
+    if "qth" in rules["mults"]:
+        w = q[ok & q.qth.notna()]
+        q.loc[w.index, "new_qth"] = ~w.duplicated(["band", "qth"])
+    for m in ("zone", "country", "qth"):
+        if m not in rules["mults"]:
+            q[f"new_{m}"] = False
+    q["new_zone"] = q.new_zone & ~q.dupe
+    q["new_mults"] = q[[f"new_{m}" for m in rules["mults"]]].astype(int).sum(axis=1)
+    return q, rules
+
+
+def off_periods(q, start, end, minutes=OFF_MIN):
+    """Gaps of at least `minutes` with no QSO, including before the first and after the last: [(from, to, hours)]."""
+    t = list(q.time.sort_values())
+    edges = [start - pd.Timedelta(minutes=1)] + t + [end]
+    out = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        if (b - a) >= pd.Timedelta(minutes=minutes):
+            a = max(a, start)
+            out.append((a, b, (b - a).total_seconds() / 3600))
+    return out
+
+
+def summary(call, q, rules, start, end, header=None):
+    ok = q[~q.dupe]
+    off = off_periods(q, start, end)
+    hours = (end - start).total_seconds() / 3600
+    on = hours - sum(h for *_, h in off)
+    s = dict(call=call, qsos=len(ok), dupes=int(q.dupe.sum()), on_hours=round(on, 1),
+             off_hours=round(hours - on, 1), off_periods=len(off),
+             longest_off_from=str(max(off, key=lambda o: o[2])[0]) if off else None,
+             longest_off_hours=round(max(o[2] for o in off), 1) if off else 0.0,
+             qsos_per_on_hour=round(len(ok) / on, 1) if on else None)
+    if q.run.notna().all():
+        r = ok[ok.run.astype(bool)]
+        s.update(run_qsos=len(r), sp_qsos=len(ok) - len(r), run_share=round(len(r) / max(1, len(ok)), 3))
+    if rules:
+        pts = int(ok.pts.sum())
+        mults = {m: int(q[f"new_{m}"].sum()) for m in rules["mults"]}
+        total = sum(mults.values())
+        s.update(points=pts, **{f"mult_{m}": v for m, v in mults.items()}, mults=total, score=pts * total,
+                 pts_per_qso=round(pts / max(1, len(ok)), 2), qsos_per_mult=round(len(ok) / max(1, total), 1))
+        if "run_qsos" in s:
+            s.update(run_mults=int(ok[ok.run.astype(bool)].new_mults.sum()),
+                     sp_mults=int(ok[~ok.run.astype(bool)].new_mults.sum()))
+        claimed = (header or {}).get("CLAIMED-SCORE", "").replace(",", "").strip()
+        if claimed.isdigit():
+            s["claimed"] = int(claimed)
+    return s
+
+
+def by_band(call, q, rules):
+    rows = []
+    for b, x in q[~q.dupe].groupby("band"):
+        r = dict(call=call, band=b, qsos=len(x))
+        if x.run.notna().all():
+            r.update(run_qsos=int(x.run.astype(bool).sum()), sp_qsos=int((~x.run.astype(bool)).sum()))
+        if rules:
+            r.update(points=int(x.pts.sum()), **{f"mult_{m}": int(q[q.band == b][f"new_{m}"].sum())
+                                                 for m in rules["mults"]})
+            r["mults"] = sum(r[f"mult_{m}"] for m in rules["mults"])
+        for c in CONTINENTS:
+            r[f"qsos_{c}"] = int((x.continent == c).sum())
+        rows.append(r)
+    return rows
+
+
+def race(call, q, start, end, step="10min"):
+    """Cumulative QSOs, points, multipliers and score at each step."""
+    ok = q[~q.dupe].set_index("time")
+    idx = pd.date_range(start, end, freq=step)
+    g = ok.resample(step, origin=start).agg({"pts": "sum", "new_mults": "sum", "band": "size"})
+    g = g.reindex(idx[:-1], fill_value=0).cumsum()
+    out = pd.DataFrame({"call": call, "time": idx[1:], "qsos": g.band.to_numpy(), "points": g.pts.to_numpy(),
+                        "mults": g.new_mults.to_numpy()})
+    out["score"] = out.points * out.mults
+    return out
+
+
+def activity(call, q, start, step="10min"):
+    """QSOs per band per time step, running and search and pounce, and new multipliers."""
+    ok = q[~q.dupe].copy()
+    ok["slot"] = ok.time.dt.floor(step)
+    run = ok.run.astype("boolean").fillna(True) if ok.run.notna().all() else pd.Series(True, index=ok.index)
+    ok["kind"] = np.where(run, "run", "sp")
+    g = ok.groupby(["band", "slot", "kind"]).agg(qsos=("time", "size"), new_mults=("new_mults", "sum")).reset_index()
+    g.insert(0, "call", call)
+    return g
+
+
+def analyze(stations, contest, start, end):
+    """stations: {call: {"log": DataFrame, "log_header": dict or None}}. Returns tables (or {} without logs)."""
+    S, B, R, A, Q = [], [], [], [], []
+    for call, s in stations.items():
+        log = s.get("log")
+        if log is None or not len(log) or "call" not in log:
+            continue
+        q, rules = enrich(log, call, contest, start, end)
+        if not len(q):
+            continue
+        S.append(summary(call, q, rules, start, end, s.get("log_header")))
+        B += by_band(call, q, rules)
+        if rules:
+            R.append(race(call, q, start, end))
+        A.append(activity(call, q, start))
+        cols = ["station", "time", "band", "khz", "call", "country", "continent", "dupe", "run", "pts", "new_mults"]
+        Q.append(q.assign(station=call)[cols + [c for c in ("new_zone", "new_country", "new_qth") if c in q]])
+    if not S:
+        return {}
+    T = {"log_summary": pd.DataFrame(S), "log_bands": pd.DataFrame(B),
+         "log_activity": pd.concat(A, ignore_index=True), "log_qsos": pd.concat(Q, ignore_index=True)}
+    if R:
+        T["log_race"] = pd.concat(R, ignore_index=True)
+    return T
+
+
+def lead_changes(race_df, a, b):
+    """Times the lead in score changed hands between a and b: [(time, new leader)]."""
+    x = race_df[race_df.call == a].set_index("time").score
+    y = race_df[race_df.call == b].set_index("time").score
+    d = (x - y).dropna()
+    d = d[(x > 0) | (y > 0)]
+    sign = np.sign(d).replace(0, np.nan).ffill()
+    ch = sign[sign.diff().fillna(0) != 0]
+    return [(t, a if v > 0 else b) for t, v in ch.items()]

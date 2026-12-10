@@ -381,6 +381,12 @@ def all_charts(T, meta):
                                  "Positive means the loudest station was louder."),
         ("eu_opening", eu_opening, "The headline band to Europe. Top: distinct European skimmers per hour. "
                                    "Bottom: as a share of all European skimmers reporting on that band that hour."),
+        ("score_race", score_race, "From the logs, rescored by this tool: the score through the weekend, and "
+                                   "for two logs the first station's lead in score, multipliers and QSO points."),
+        ("score_gap", score_gap, "From the logs: by band, where one station's multipliers and QSO points "
+                                 "exceeded the other's."),
+        ("log_activity", log_activity, "From the logs: QSOs per 10 minutes on each band, running and search and "
+                                       "pounce, with new multipliers."),
         ("timeline", timeline, "Band segments: stretches of spots on one band with no gap over 15 minutes. "
                                "Gaps are times not heard calling CQ (off, or searching and pouncing)."),
         ("reach", reach, "Distinct skimmers that heard each station each hour."),
@@ -474,4 +480,188 @@ def infographic(T, meta, findings):
         y -= 0.075 * len(lines) + 0.04
     ax.text(0, -0.02, "rbncompare.microwavedx.com · data: Reverse Beacon Network (reversebeacon.net)",
             fontsize=7.5, color=MUTED, transform=ax.transAxes)
+    return png(fig)
+
+
+# ------------------------------------------------------------------ log charts
+MULT_SHADES = {"zone": "#3b3a36", "country": "#8a8984", "qth": "#c9c8c1"}
+CONT_SHADES = {"EU": "#3b3a36", "NA": "#8a8984", "other": "#c9c8c1"}
+
+
+def _days(ax, meta):
+    for d in pd.date_range(pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"]), freq="D")[1:-1]:
+        ax.axvline(d, color="#8a8984", lw=0.8, ls=":")
+
+
+def log_pair(T):
+    """(reference, other) for the log comparisons: the first two stations, in entry order, with scored logs."""
+    s = T.get("log_summary")
+    if s is None or "score" not in s or s.score.notna().sum() < 2:
+        return None
+    calls = list(s[s.score.notna()].call)
+    return calls[0], calls[1]
+
+
+def score_race(T, meta):
+    """Score over the weekend and, for two scored logs, the reference's lead in score, multipliers and QSO points."""
+    r = T.get("log_race")
+    if r is None or not len(r):
+        return None
+    calls = [c for c in meta["calls"] if c in set(r.call)]
+    sty = style(meta["calls"])
+    pair = log_pair(T)
+    n = 4 if pair else 1
+    fig, axes = plt.subplots(n, 1, figsize=(7.6, 1.9 + 1.55 * n), sharex=True,
+                             gridspec_kw={"height_ratios": [1.6] + [1] * (n - 1)})
+    axes = np.atleast_1d(axes)
+    ax = axes[0]
+    off = T.get("log_summary")
+    finals = sorted(calls, key=lambda c: -r[r.call == c].score.iloc[-1])
+    for c in calls:
+        d = r[r.call == c]
+        ax.plot(d.time, d.score / 1e6, color=sty[c][0], lw=2, label=c)
+        # stack the end labels in finishing order so close finishes don't overprint
+        ax.annotate(f" {c} {d.score.iloc[-1] / 1e6:.2f}M", (d.time.iloc[-1], d.score.iloc[-1] / 1e6), fontsize=8,
+                    color=INK, va="center", xytext=(2, 5 - 10 * finals.index(c)), textcoords="offset points")
+    q = T.get("log_qsos")
+    top = r.score.max() / 1e6
+    if q is not None:
+        import logstats
+        s0, e0 = pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"])
+        h = 0.07 * top
+        for i, c in enumerate(calls):
+            y = -h * (i + 1.3)
+            for a, b, _ in logstats.off_periods(q[q.station == c], s0, e0):
+                ax.fill_between([a, b], y - 0.35 * h, y + 0.35 * h, color=sty[c][0], lw=0)
+        ax.set_ylim(-h * (len(calls) + 1), top * 1.08)
+        ax.axhline(0, color=MUTED, lw=0.6)
+    ax.set_ylabel("Score (millions)")
+    ax.set_title("The score race" + (" (bars below zero: off the air, an hour or more with no QSO)" if q is not None
+                                     else ""), fontsize=9.5)
+    ax.legend(loc="upper left", fontsize=8)
+    if pair:
+        a, b = pair
+        ra, rb = r[r.call == a].set_index("time"), r[r.call == b].set_index("time")
+        for ax, col, lab, scale in [(axes[1], "score", f"Score lead,\n{a} minus {b}\n(thousands)", 1e3),
+                                    (axes[2], "mults", f"Multipliers,\n{a} minus {b}", 1),
+                                    (axes[3], "points", f"QSO points,\n{a} minus {b}", 1)]:
+            d = (ra[col] - rb[col]) / scale
+            ax.fill_between(d.index, 0, d, where=d >= 0, color=sty[a][0], alpha=0.75, lw=0, step="post")
+            ax.fill_between(d.index, 0, d, where=d < 0, color=sty[b][0], alpha=0.75, lw=0, step="post")
+            ax.axhline(0, color=MUTED, lw=0.8)
+            ax.set_ylabel(lab, fontsize=8)
+            last = d.iloc[-1]
+            ax.annotate(f"{last:+,.0f}", (d.index[-1], last), fontsize=8, color=INK, va="center",
+                        xytext=(3, 0), textcoords="offset points")
+            lo, hi = min(0, d.min()), max(0, d.max())
+            pad = 0.12 * (hi - lo or 1)
+            ax.set_ylim(lo - pad, hi + pad)
+            ax.text(0.005, 0.95, f"{a} ahead", transform=ax.transAxes, fontsize=7.5, color=sty[a][0], va="top",
+                    fontweight="bold")
+            ax.text(0.005, 0.05, f"{b} ahead", transform=ax.transAxes, fontsize=7.5, color=sty[b][0], va="bottom",
+                    fontweight="bold")
+    for ax in axes:
+        _days(ax, meta)
+    _hours(axes[-1])
+    axes[-1].set_xlim(pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"]) + pd.Timedelta(hours=4))
+    fig.align_ylabels(axes)
+    return png(fig)
+
+
+def log_activity(T, meta):
+    """Each logged station's weekend, band by band: QSOs per 10 minutes, running (upper half of each row, station
+    color) and search and pounce (lower half, gray), darker for more QSOs; dots mark new multipliers."""
+    a = T.get("log_activity")
+    if a is None or not len(a):
+        return None
+    calls = [c for c in meta["calls"] if c in set(a.call)]
+    bands = [b for b in meta["bands"] if b in set(a.band)][::-1]
+    sty = style(meta["calls"])
+    fig, axes = plt.subplots(len(calls), 1, figsize=(7.6, 0.35 + (0.32 * len(bands) + 0.45) * len(calls)),
+                             sharex=True, squeeze=False)
+    step = pd.Timedelta(minutes=10)
+    vmax = max(8, a.groupby(["call", "band", "slot"]).qsos.sum().quantile(0.98))
+    for ax, c in zip(axes[:, 0], calls):
+        d = a[a.call == c]
+        for i, b in enumerate(bands):
+            x = d[d.band == b]
+            for kind, y0, col in (("run", i + 0.02, sty[c][0]), ("sp", i - 0.46, "#3b3a36")):
+                k = x[x.kind == kind]
+                for t, nq in zip(k.slot, k.qsos):
+                    ax.add_patch(plt.Rectangle((mdates.date2num(t), y0), step / pd.Timedelta(days=1), 0.44,
+                                               color=col, alpha=min(1, 0.2 + 0.8 * nq / vmax), lw=0))
+            m = x.groupby("slot").new_mults.sum()
+            m = m[m > 0]
+            ax.scatter(m.index + step / 2, [i] * len(m), s=4 + 3 * np.minimum(m, 6), color=INK, lw=0, zorder=3)
+            ax.axhline(i + 0.5, color=GRID, lw=0.6) if i < len(bands) - 1 else None
+        ax.set_yticks(range(len(bands)))
+        ax.set_yticklabels(bands)
+        ax.set_ylim(-0.5, len(bands) - 0.5 + 0.35)
+        ax.grid(False)
+        ax.set_title(f"{c}", fontsize=9.5, color=INK)
+        _days(ax, meta)
+    _hours(axes[-1, 0])
+    axes[-1, 0].set_xlim(pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"]))
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    hs = [Patch(color=sty[calls[0]][0], label="running (upper half; station color)"),
+          Patch(color="#3b3a36", label="search and pounce (lower half)"),
+          Line2D([], [], marker="o", ls="", color=INK, markersize=4, label="new multipliers")]
+    axes[0, 0].legend(handles=hs, loc="lower left", bbox_to_anchor=(0, 1.12), ncol=3, fontsize=7.5)
+    return png(fig)
+
+
+def score_gap(T, meta):
+    """Where the score difference came from: by band, the reference's extra multipliers (by type) and extra QSO points
+    (by the continent worked) over the other station."""
+    pair = log_pair(T)
+    if not pair:
+        return None
+    a, b = pair
+    lb, q = T["log_bands"], T["log_qsos"]
+    bands = [x for x in meta["bands"] if x in set(lb.band)]
+    mtypes = [m for m in ("zone", "country", "qth") if f"mult_{m}" in lb]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 0.9 + 0.42 * len(bands)), sharey=True)
+    ya = np.arange(len(bands))[::-1]
+
+    def diff(col):
+        g = lb.pivot_table(index="band", columns="call", values=col, aggfunc="sum").reindex(bands).fillna(0)
+        return g.get(a, 0) - g.get(b, 0)
+
+    def bars(ax, parts, shades, title):
+        pos, neg = np.zeros(len(bands)), np.zeros(len(bands))
+        for lab, v in parts:
+            v = np.asarray(v, float)
+            left = np.where(v >= 0, pos, neg)
+            ax.barh(ya, v, left=left, color=shades[lab], height=0.62, label=lab, edgecolor="white", lw=0.8)
+            pos, neg = pos + np.clip(v, 0, None), neg + np.clip(v, None, 0)
+        tot = pos + neg
+        span = max(np.abs(pos).max(), np.abs(neg).max(), 1)
+        for y, t_, p, n_ in zip(ya, tot, pos, neg):
+            ax.annotate(f"{t_:+,.0f}", (p if t_ >= 0 else n_, y), xytext=(4 if t_ >= 0 else -4, 0),
+                        textcoords="offset points", ha="left" if t_ >= 0 else "right", va="center", fontsize=8)
+        ax.set_xlim(-span * 1.35, span * 1.35)
+        ax.axvline(0, color=MUTED, lw=0.8)
+        ax.set_title(title, fontsize=9)
+        ax.grid(axis="y", visible=False)
+
+    import logstats
+    bars(ax1, [(logstats.MULT_LABEL[m], diff(f"mult_{m}")) for m in mtypes],
+         {logstats.MULT_LABEL[m]: MULT_SHADES[m] for m in mtypes}, f"Multipliers: {a} minus {b}")
+    p = q[~q.dupe].assign(cg=lambda d: d.continent.where(d.continent.isin(["EU", "NA"]), "other"))
+    pv = p.pivot_table(index=["band", "cg"], columns="station", values="pts", aggfunc="sum").fillna(0)
+    pd_ = (pv.get(a, 0) - pv.get(b, 0)).unstack("cg").reindex(bands).fillna(0)
+    bars(ax2, [(cg, pd_.get(cg, pd.Series(0, index=bands))) for cg in ("EU", "NA", "other")], CONT_SHADES,
+         f"QSO points: {a} minus {b}, by continent worked")
+    ax1.set_yticks(ya)
+    ax1.set_yticklabels(bands)
+    for ax in (ax1, ax2):
+        ax.legend(fontsize=7.5, loc="upper center", bbox_to_anchor=(0.5, -0.04), ncol=3)
+        ax.tick_params(axis="x", labelbottom=False, length=0)
+        ax.text(0.98, 1.0, f"{a} ahead →", transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5,
+                color=MUTED)
+        ax.text(0.02, 1.0, f"← {b} ahead", transform=ax.transAxes, ha="left", va="bottom", fontsize=7.5,
+                color=MUTED)
+    ax1.set_title(f"Multipliers: {a} minus {b}", fontsize=9, pad=14)
+    ax2.set_title(f"QSO points: {a} minus {b}, by continent worked", fontsize=9, pad=14)
     return png(fig)

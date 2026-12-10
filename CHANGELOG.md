@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026.12.09 (what the logs show)
+
+- Section 4's log subsection, now "What the logs show", goes much further when logs are supplied:
+  - CQ WW CW, SSB and RTTY logs are rescored (QSO points, zones, countries and, for RTTY, W/VE QTHs, band by band) with the Contest Country Files, beside the claimed score.
+  - Who won and why: points against multipliers, what one multiplier was worth in QSOs and hours, and where each station's extra multipliers and QSO points came from by band, type and continent.
+  - The score race through the weekend (new figure): lead changes, the biggest lead and whether it came during the winner's off time.
+  - Each station's weekend band by band from its log (new figure): running and search and pounce, read from the logged frequencies, with new multipliers marked.
+  - Signal against QSOs: each band's European dB difference beside each station's European QSOs and hours running, with a sentence where the louder station logged fewer.
+  - Running and search-and-pounce totals, off time and QSOs per hour on the air; the RBN table gains minutes running from the log.
+- The short version and each station's takeaways include what the logs show.
+- New tables in Excel and CSV: `log_summary`, `log_bands`, `log_race`, `log_activity`, `log_qsos`.
+- The Cabrillo reader keeps the worked call, both exchanges and the transmitter number.
+- Admins have no daily limits (uploads and comparisons are still counted); the page says so.
+
 ## 2026.12.08 (contest history back to 2009)
 
 - RBN uploads from past years are now recognized: the calendar goes back to 2009 (447 entries added, 475 in all). Major DX contests: CQ WW CW, SSB and RTTY; CQ WPX CW, SSB and RTTY; ARRL DX CW and SSB; IARU HF; WAE CW, SSB and RTTY; CQ 160 CW; All Asian DX CW. Also Sweepstakes CW and SSB, ARRL 160 m and 10 m, the RTTY Roundup, NAQP (CW, SSB, RTTY) and NYQP. Prompted by a user whose October 2025 NYQP upload wasn't recognized; days already uploaded are matched without uploading again.

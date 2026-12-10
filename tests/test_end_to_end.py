@@ -335,15 +335,75 @@ def test_log_compared_with_the_rbn(tmp_path):
     assert lv.qsos > 100 and lv.log_active_min > lv.rbn_spotted_min > 0
     blocks = report.build(r["tables"], r["meta"], charts.all_charts(r["tables"], r["meta"]))
     heads = [b[1] for b in blocks if b[0] == "h3"]
-    assert any(h.startswith("4.") and h.endswith("Logs compared with the RBN") for h in heads)
+    assert any(h.startswith("4.") and h.endswith("What the logs show") for h in heads)
     tab = next(b for b in blocks if b[0] == "table" and "Minutes with QSOs (log)" in b[1])
     assert [row[1] for row in tab[2]] == ["15m"] and tab[2][0][0] == "<b>K1DG</b>"
     text = _text(r)
     assert "K1DG logged" in text and "hours with QSOs" in text
     out = outputs.build(r, ["pdf", "html"], tmp_path, "t")
-    assert "Logs compared with the RBN" in out["html"].read_text()
+    assert "What the logs show" in out["html"].read_text()
 
 
 def test_no_log_section_without_logs():
     r = _run(FOUR())
-    assert "Logs compared with the RBN" not in _text(r)
+    assert "What the logs show" not in _text(r)
+
+
+POOL = [("DL", 14), ("G", 14), ("F", 14), ("I", 15), ("OH", 15), ("UA3", 16), ("JA1", 25), ("LU", 13), ("ZS", 38),
+        ("VK2", 30), ("K1", 5), ("VE3", 4), ("XE1", 6), ("PY", 11)]
+
+
+def _synth_log(call, step):
+    """A made-up log built from a station's spots: running (fixed frequency) near its spots on each band, every
+    `step` minutes, then search and pounce (a new frequency each QSO) for six hours on the second day. Calls cycle
+    through POOL with unique suffixes; the received exchange is RST and the call's CQ zone."""
+    import pandas as pd
+    import rbndata
+    c = contests.get("cqww-cw-2026")
+    sp = rbndata.spots(c, [call])
+    base = {"80m": 3525, "40m": 7025, "20m": 14025, "15m": 21025, "10m": 28025, "160m": 1825}
+    rows, i = [], 0
+    for band, g in sp.groupby("band"):
+        if band not in base:
+            continue
+        ts = pd.date_range(g.date.min().floor(f"{step}min"), g.date.max(), freq=f"{step}min")
+        ts = ts[[((g.date - t).abs() < pd.Timedelta(minutes=2)).any() for t in ts]]
+        for t in ts:
+            p, z = POOL[i % len(POOL)]
+            rows.append((t, band, base[band] + 0.0, f"{p}{i // len(POOL) % 10}{chr(65 + i % 26)}{chr(65 + i // 26 % 26)}", z))
+            i += 1
+    for k, t in enumerate(pd.date_range("2026-11-29 06:00", "2026-11-29 11:55", freq="7min")):
+        p, z = POOL[(k * 5) % len(POOL)]
+        rows.append((t, "20m", 14000 + 3.0 * k % 300, f"{p}{k % 10}S{chr(65 + k % 26)}", z))
+    d = pd.DataFrame(rows, columns=["time", "band", "khz", "call", "zone"]).sort_values("time", ignore_index=True)
+    return pd.DataFrame({"time": d.time, "band": d.band, "mode": "CW", "khz": d.khz, "call": d.call,
+                         "sent": [("599", "3")] * len(d), "rcvd": [("599", str(z)) for z in d.zone], "tx": None})
+
+
+def test_two_logs_score_race_and_takeaways(tmp_path):
+    """Two logs that can be scored: section 4 rescores them, races them, explains the gap with figures, compares
+    signal with QSOs, and the takeaways and short version use them."""
+    import charts
+    import outputs
+    import report
+    a = _st("N2IC", "soab", 34.4, -106.1)
+    a["log"], a["log_header"] = _synth_log("N2IC", 2), {"CLAIMED-SCORE": "1"}
+    b = _st("K1DG", "sosb", 43.7, -71.6, band="15m")
+    b["log"] = _synth_log("K1DG", 3)
+    r = _run([a, b])
+    T = r["tables"]
+    s = T["log_summary"].set_index("call")
+    assert s.loc["N2IC", "score"] == s.loc["N2IC", "points"] * s.loc["N2IC", "mults"] > 0
+    assert s.loc["N2IC", "sp_qsos"] >= 40 and s.loc["N2IC", "run_share"] > 0.8
+    assert {"log_race", "log_bands", "log_activity", "log_qsos"} <= set(T)
+    figs = charts.all_charts(T, r["meta"])
+    assert {"score_race", "score_gap", "log_activity"} <= set(figs)
+    blocks = report.build(T, r["meta"], figs)
+    names = [b[1] for b in blocks if b[0] == "fig"]
+    assert names.index("score_race") < names.index("score_gap") < names.index("log_activity")
+    text = _text(r)
+    assert "Score (rescored)" in str([b for b in blocks if b[0] == "table"])
+    assert "From the logs." in text and "ahead of" in text and "Off the air" in text
+    assert "search and pounce gave" in text and "N2IC made" in text
+    out = outputs.build(r, ["pdf", "html", "xlsx"], tmp_path, "t")
+    assert "The score race" in out["html"].read_text() or "score_race" in out["html"].read_text()

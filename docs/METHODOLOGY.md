@@ -80,10 +80,18 @@ A log is optional. It is used for:
    - spotted time at least 80% of logged time: mostly running;
    - at most 40%: most likely search and pounce, or CQs the skimmers didn't decode;
    - in between: a mix.
+5. **What the logs show** (section 4's last subsection; tables `log_summary`, `log_bands`, `log_race`, `log_activity`, `log_qsos`). This needs logs that give the worked call and exchange (any normal Cabrillo log).
+   - **Rescoring.** For contests with coded rules (CQ WW CW, SSB and RTTY so far), every QSO gets its country, continent and CQ zone from the Contest Country Files (cty.dat, release 3639 of 30 November 2026, bundled), its QSO points, and whether it was a new multiplier on that band. The zone is the one in the received exchange. Dupes (the same call on the same band) score nothing. The result is a claimed-style score before log checking, shown beside the CLAIMED-SCORE from the header. On the CQ WW RTTY 2026 sample it matched K5ZD's claimed score exactly and K4ZW's within 0.3%.
+   - **Running or search and pounce, from the frequency.** Cabrillo has no run/S&P field, but a station running stays on one frequency. A QSO counts as running when it is within 0.5 kHz of the QSO before or after it on the same band, within 15 minutes; otherwise search and pounce. Logs that record only the band edge (for example 14000 for every 20m QSO) can't be read this way and are left unclassified.
+   - **Off time.** Gaps of 60 minutes or more with no QSO, CQ WW's off-time rule (also counted before the first QSO and after the last). "QSOs per hour on" divides QSOs by the remaining hours.
+   - **The race.** Cumulative QSOs, points, multipliers and score every 10 minutes. For two scored logs the report finds when the lead changed hands, the biggest lead and whether it came during the winner's off time.
+   - **Where the difference came from.** The score is points × multipliers, so the ratio of two scores is the ratio of points times the ratio of multipliers; the report says which was larger. Differences are broken down by band, by multiplier type and by the continent worked.
+   - **What a multiplier is worth.** One more multiplier adds the station's QSO points to its score; one more QSO adds about its average points a QSO times its multipliers. Their ratio is QSOs ÷ multipliers, which the report gives as "one multiplier was worth as much as N QSOs", and converts to hours at the station's on-air rate.
+   - **Signal against QSOs.** For each band, the matched model's European dB difference (section 5) beside each station's European QSOs and hours running. Where one station was clearly louder in Europe (at least 1 dB and twice the standard error) but logged at least 15% fewer European QSOs, the report says so, with the hours each ran the band.
 
 ### Why the log doesn't measure CQ time
 
-- **Cabrillo has no run or search-and-pounce field.** Minutes with QSOs are minutes making QSOs either way.
+- **Cabrillo has no run or search-and-pounce field.** Minutes with QSOs are minutes making QSOs either way. The frequency test in step 5 separates them for the log's own QSOs, but not unanswered CQs.
 - **A log doesn't show CQs that went unanswered.** A station calling CQ on a dead band makes no log entries, but the skimmers still spot it.
 - **Comparisons must be like for like.** Usually only some of the stations compared have logs. Measuring every station's CQ time the same way, from the RBN, keeps the comparison fair.
 
@@ -154,6 +162,8 @@ These are the places where the method is most likely to mislead, and where sugge
 - **Close-in skimmers.** North American skimmers near a North American station are often inside its skip zone, where the comparison reflects ground wave and short skip more than the antennas' DX performance.
 - **CQ time is a lower bound,** and depends on skimmers decoding the station. Weak stations are under-counted more than strong ones.
 - **Log screening under-counts unanswered CQs** (see [section 4](#4-cabrillo-logs)).
+- **Rescored logs are not results.** Busted calls, uncopied exchanges and unique calls are removed in log checking, so final scores will be lower. The comparison is of what each operator logged.
+- **Running is inferred from the frequency.** A station that moves its run frequency by more than 0.5 kHz between QSOs, or a search-and-pounce QSO that happens to land beside the previous one, is misread. A station running with a second radio on another band is read correctly (each band is read on its own).
 - **Power is assumed,** not measured. A station that ran less than its category's limit looks weaker than its antennas are.
 - **Approximate positions** from a state or province skew distances and sunrise times. Use a grid square when you can.
 - **SNR is whole dB** and skimmers differ in how they measure it. The paired and fixed-effects methods cancel a skimmer's offset, but not differences in how it compresses strong signals.
@@ -173,6 +183,8 @@ The Excel workbook has one sheet per table, and the CSV zip has one file per tab
 | `band_segments`, `silences`, `operating_pattern` | Runs, gaps and operating measures |
 | `two_band_hourly`, `multi_single_two_band_minutes` | Two-band running |
 | `log_vs_rbn`, `log_qsos_hourly` | Log against RBN (when a log is supplied) |
+| `log_summary`, `log_bands` | Each log rescored: QSOs, dupes, points, multipliers by type, score and claimed score, hours on and off, run and search-and-pounce QSOs and multipliers; by band, with QSOs by continent |
+| `log_race`, `log_activity`, `log_qsos` | Cumulative score every 10 minutes; QSOs per 10 minutes by band, running or search and pounce; every QSO with its country, continent, points and new multipliers |
 | `paired_snr`, `paired_snr_summary`, `paired_snr_by_region` | Paired SNR differences |
 | `fixed_effects_snr` | The matched model, overall and by region |
 | `pct_spots_within_3db_of_floor` | Spots near the decode floor |

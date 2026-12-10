@@ -77,12 +77,13 @@ def analyze(event):
         c = contests.get(job["contest"])
         stations = []
         for s in job["stations"]:
-            log = None
+            log, head = None, None
             if s.get("cabrillo"):
                 lg = cabrillo.parse(storage.get_bytes(f"users/{user}/cabrillo/{s['cabrillo']}.log"))
-                log = lg["qsos"]
+                log, head = lg["qsos"], lg["header"]
             stations.append({"call": s["call"], "category": s["category"], "lat": _f(s.get("lat")),
-                             "lon": _f(s.get("lon")), "position": s.get("position_label", ""), "log": log})
+                             "lon": _f(s.get("lon")), "position": s.get("position_label", ""), "log": log,
+                             "log_header": head})
         calls = [s["call"] for s in stations]
         gm, gsrc = rbndata.geomag(c)
         data = (rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c), rbndata.skimmers(c), gm,

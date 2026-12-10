@@ -481,6 +481,8 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
         T["log_qsos_hourly"] = pd.concat([
             st[c]["log"].assign(call=c, hour=lambda d: d.time.dt.floor("h")).groupby(["call", "band", "hour"])
             .size().rename("qsos").reset_index() for c in CALLS if st[c].get("log") is not None])
+        import logstats
+        T.update(logstats.analyze(st, contest, START, END))
     if variants is not None and len(variants):
         T["variant_calls"] = variants
     T["stations"] = pd.DataFrame([dict(call=c, category=category_label(st[c]["category"]),

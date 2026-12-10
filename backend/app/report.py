@@ -396,6 +396,10 @@ def short_version(ctx):
             text += (f" The longest silence was {e(s.call)}'s {s.minutes / 60:.1f} hours from {hz(s.start)} "
                      f"{day(s.start)}.")
         bullets.append(text)
+    import logreport
+    lb = logreport.short_bullet(T)
+    if lb:
+        bullets.append(lb)
     # conditions
     c = conditions_sentences(ctx)
     if c:
@@ -664,7 +668,7 @@ def cq_section(ctx, figs):
         out.append(("h3", f"4.{k} Two-band running, compared"))
         out += [("p", e(x)) for x in paras]
         k += 1
-    out += log_section(ctx, k)
+    out += log_section(ctx, k, figs)
     return out
 
 
@@ -695,25 +699,113 @@ def log_reading(c, g):
     return text
 
 
-def log_section(ctx, k):
-    lv = ctx.T.get("log_vs_rbn")
+def score_table_blocks(T):
+    import logreport
+    import logstats
+    t = logreport.score_table(T)
+    if not t:
+        return []
+    S = logreport.summaries(T)
+    cl = S.dropna(subset=["score"])
+    match = [c for c, s in cl.iterrows() if pd.notna(s.get("claimed")) and s.claimed == s.score]
+    near = [c for c, s in cl.iterrows() if pd.notna(s.get("claimed")) and s.claimed != s.score]
+    note = ("Rescored by this tool from the log, before any log checking: dupes score nothing; countries, continents "
+            f"and zones from the {logstats.CTY_RELEASE}. ")
+    if match:
+        note += f"The rescored score matches the claimed score for {joinand(match)}"
+        note += (". " if not near else "; ")
+    if near:
+        note += (("for " if match else "For ") + "; ".join(
+            f"{c} it is within {abs(100 * (cl.loc[c, 'score'] - cl.loc[c, 'claimed']) / cl.loc[c, 'claimed']):.1f}% of "
+            f"the claimed score" for c in near) + " (logging programs differ a little on dupes and country lookups). ")
+    note += "Final results will differ after log checking removes busted and unconfirmed QSOs."
+    return [("table", t[0], t[1], None), ("note", note)]
+
+
+def log_section(ctx, k, figs=None):
+    import logreport
+    import logstats
+    figs = figs or {}
+    T = ctx.T
+    lv = T.get("log_vs_rbn")
     if lv is None or not len(lv):
         return []
     lv = lv[(lv.qsos > 0) | (lv.rbn_spotted_min > 0)]
     if not len(lv):
         return []
+    out = [("h3", f"4.{k} What the logs show"),
+           ("p", "A log shows every QSO: when, on which band, with whom, and (from the frequency) whether it was made "
+                 "running on a held frequency or by search and pounce. The RBN shows only when the station was heard "
+                 "calling CQ, and how loud it was. Together they show how each station used its time, and what that "
+                 "time was worth.")]
+    st = score_table_blocks(T)
+    if st:
+        out += st
+    v = logreport.verdict(T)
+    if v:
+        out.append(("p", e(" ".join(v))))
+    if "score_race" in figs:
+        out.append(("fig", "score_race", "The score race, from the logs. Top: each station's score through the "
+                                         "weekend; bars below zero are off times (an hour or more with no QSO). "
+                                         "Below: the first station's lead in score, multipliers and QSO points; "
+                                         "the color shows who was ahead."))
+    rt = logreport.race_text(T)
+    if rt:
+        out.append(("p", e(" ".join(rt))))
+    if "score_gap" in figs:
+        out.append(("fig", "score_gap", "Where the difference came from, band by band: extra multipliers by type, "
+                                        "and extra QSO points by the continent worked."))
+    gt = logreport.gap_text(T, ctx.meta["bands"])
+    if gt:
+        out.append(("p", e(" ".join(gt))))
+    rows, notes = logreport.signal_rows(T, ctx)
+    if rows and len(rows) >= 2:
+        a, b = logreport.pair(T)
+        out.append(("p", "Signal and QSOs, band by band. Section 5 measures who was louder; the logs show whether "
+                         "that turned into QSOs. Europe is where most of the 3-point QSOs are for North American "
+                         "stations:" if ctx.meta["contest_id"].startswith("cqww") else
+                         "Signal and QSOs, band by band. Section 5 measures who was louder; the logs show whether "
+                         "that turned into QSOs:"))
+        out.append(("table", ["Band", f"{b} vs {a} in Europe (dB)", f"{a} EU QSOs", f"{b} EU QSOs",
+                              f"{a} hours running", f"{b} hours running"], rows, [0.6, 1.3, 0.9, 0.9, 1, 1]))
+        out.append(("note", "dB from the matched model at European skimmers (positive: the second station louder). "
+                            "Hours running count 10-minute slots with a QSO made on a held frequency; with two "
+                            "radios, hours on two bands both count."))
+        for *_, text in notes:
+            out.append(("p", e(text)))
+    if "log_activity" in figs:
+        out.append(("fig", "log_activity", "Each station's weekend from its log: QSOs per 10 minutes on each band. "
+                                           "Upper half of each row: running (station color); lower half: search and "
+                                           "pounce (gray); darker is more QSOs. Black dots are new multipliers, "
+                                           "larger for more."))
+    rtab = logreport.run_table(T)
+    if rtab:
+        out.append(("table", rtab[0], rtab[1], None))
+        out.append(("note", f"A QSO counts as running when the log's frequency is within {logstats.RUN_KHZ} kHz of the "
+                            f"QSO before or after it on that band (within {logstats.RUN_GAP_MIN} minutes): a held "
+                            f"frequency. Hours off are gaps of {logstats.OFF_MIN} minutes or more with no QSO (CQ "
+                            "WW's off-time rule), including before the first QSO and after the last. Mults count "
+                            "each new multiplier once, where it was first worked."))
+    sp = logreport.sp_text(T)
+    if sp:
+        out.append(("p", e(" ".join(sp))))
     order = {c: i for i, c in enumerate(ctx.meta["calls"])}
     bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
     lv = lv.assign(_c=lv.call.map(order), _b=lv.band.map(bo)).sort_values(["_c", "_b"])
-    rows = [[f"<b>{e(r.call)}</b>", r.band, n(r.qsos), n(r.log_active_min), n(r.rbn_spotted_min),
-             f"{100 * r.rbn_spotted_min / r.log_active_min:.0f}%" if r.log_active_min else "–"]
+    q = T.get("log_qsos")
+    runmin = {}
+    if q is not None and q.run.notna().all():
+        rq = q[(~q.dupe) & q.run.astype(bool)]
+        runmin = rq.assign(b5=rq.time.dt.floor("5min")).groupby(["station", "band"]).b5.nunique().mul(5).to_dict()
+    rows = [[f"<b>{e(r.call)}</b>", r.band, n(r.qsos), n(r.log_active_min)] +
+            ([n(runmin.get((r.call, r.band), 0))] if runmin else []) +
+            [n(r.rbn_spotted_min), f"{100 * r.rbn_spotted_min / r.log_active_min:.0f}%" if r.log_active_min else "–"]
             for r in lv.itertuples()]
-    out = [("h3", f"4.{k} Logs compared with the RBN"),
-           ("p", "A log shows when QSOs were made, whether running or by search and pounce; the RBN shows when the "
-                 "station was heard calling CQ. Side by side, band by band, they show how much of the operating "
-                 "was running."),
-           ("table", ["Station", "Band", "QSOs", "Minutes with QSOs (log)", "Minutes spotted (RBN)",
-                      "Spotted as share of log"], rows, [1, 0.7, 0.7, 1.2, 1.2, 1.1])]
+    out += [("p", "The log against the RBN. Minutes the station was spotted calling CQ, against minutes with QSOs and "
+                  "(from the log's frequencies) minutes with QSOs made running:"),
+            ("table", ["Station", "Band", "QSOs", "Minutes with QSOs (log)"] +
+             (["Minutes running (log)"] if runmin else []) + ["Minutes spotted (RBN)", "Spotted as share of log"],
+             rows, [1, 0.7, 0.7, 1.2] + ([1.2] if runmin else []) + [1.2, 1.1])]
     out.append(("note", "Minutes are 5-minute slots with at least one QSO (log) or one spot (RBN) on that band. A "
                         "station with a log has its spots checked against it: a spot is kept only within 10 minutes "
                         "of a logged QSO on that band, so long stretches of unanswered CQs aren't counted. Spotted "
@@ -955,6 +1047,8 @@ def takeaways(ctx):
         if c in op.index:
             bl.append(f"Spotted in {op.loc[c, 'active_h']:.1f} hours; {op.loc[c, 'silent_h']:.1f} hours had no spot "
                       f"for over 30 minutes at a time.")
+        import logreport
+        bl += logreport.takeaways(T, ctx, c)
         out += [("h4", c), ("bullets", [e(b) for b in bl])]
     return out
 

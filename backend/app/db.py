@@ -136,9 +136,10 @@ def limits(user):
     return {k: limit(user, k) for k in LIMITS}
 
 
-def take(user, kind):
-    """Count one use of today's quota; raises QuotaExceeded when the daily limit is reached."""
-    pk, lim = f"QUOTA#{user}#{today()}", limit(user, kind)
+def take(user, kind, unlimited=False):
+    """Count one use of today's quota; raises QuotaExceeded when the daily limit is reached. Admins (unlimited)
+    are counted but never refused."""
+    pk, lim = f"QUOTA#{user}#{today()}", (10 ** 9 if unlimited else limit(user, kind))
     expires = int(time.time()) + 3 * 86400
     if local():
         it = _mem.setdefault((pk, kind), {"pk": pk, "sk": kind, "n": 0})

@@ -48,7 +48,7 @@ def parse(data):
             try:
                 khz = float(f[0])
                 ts = pd.Timestamp(f"{f[2]} {f[3][:2]}:{f[3][2:4]}")
-                qsos.append((ts, band_of(khz), f[1].upper(), khz, f[5:]))
+                qsos.append((ts, band_of(khz), f[1].upper(), khz, f[5:]) + split_qso(f[4:]))
             except Exception:
                 bad += 1
         elif tag in ("X-QSO", "SOAPBOX", "ADDRESS"):
@@ -57,12 +57,26 @@ def parse(data):
             head.setdefault(tag, val)
     if not qsos:
         raise CabrilloError("no QSO: lines")
-    q = pd.DataFrame(qsos, columns=["time", "band", "mode", "khz", "rest"])
+    q = pd.DataFrame(qsos, columns=["time", "band", "mode", "khz", "rest", "call", "sent", "rcvd", "tx"])
     call = head.get("CALLSIGN", "").upper()
     if not re.fullmatch(r"[A-Z0-9/]{3,15}", call):
         raise CabrilloError("missing or invalid CALLSIGN: header")
     return {"call": call, "header": head, "qsos": q.drop(columns="rest"), "bad_lines": bad,
             "category": category(head), "position": position(head, q)}
+
+
+def split_qso(f):
+    """The fields from the sent call on: sent call, sent exchange, received call, received exchange, and an optional
+    transmitter number (0 or 1) for multi-transmitter and SO2R logs. The two exchanges have the same number of fields
+    in every contest this tool covers, which is how the received call is found. Returns (call, sent, rcvd, tx)."""
+    n = len(f)
+    tx = None
+    if n % 2 and n >= 3 and f[-1] in ("0", "1"):
+        tx, f, n = int(f[-1]), f[:-1], n - 1
+    k = max(0, (n - 2) // 2)
+    if n < 2:
+        return ("", (), (), tx)
+    return (f[1 + k].upper(), tuple(x.upper() for x in f[1:1 + k]), tuple(x.upper() for x in f[2 + k:]), tx)
 
 
 def category(h):

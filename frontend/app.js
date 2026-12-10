@@ -447,15 +447,23 @@ async function refreshUsage() {
   try {
     state.me = await api('GET', '/api/me');
     const u = state.me.used_today, l = state.me.limits;
-    $('#usage').textContent = `Today (UTC): ${u.rbn}/${l.rbn} RBN uploads, ${u.jobs}/${l.jobs} comparisons, ${u.cab}/${l.cab} Cabrillo logs.`;
+    $('#usage').textContent = state.me.unlimited
+      ? `Today (UTC): ${u.rbn} RBN uploads, ${u.jobs} comparisons, ${u.cab} Cabrillo logs (admin: no daily limits).`
+      : `Today (UTC): ${u.rbn}/${l.rbn} RBN uploads, ${u.jobs}/${l.jobs} comparisons, ${u.cab}/${l.cab} Cabrillo logs.`;
     renderQuota();
   } catch (e) { /* shown elsewhere */ }
 }
 
 function renderQuota() {
   const u = state.me.used_today.jobs, l = state.me.limits.jobs, x = state.me.extension;
-  $('#quota-line').textContent = `Today (UTC): ${u} of ${l} comparisons used, ${Math.max(0, l - u)} left.`;
   const btn = $('#extend'), note = $('#extend-note');
+  if (state.me.unlimited) {
+    $('#quota-line').textContent = `Today (UTC): ${u} comparisons (admin: no daily limit).`;
+    btn.hidden = true;
+    note.textContent = '';
+    return;
+  }
+  $('#quota-line').textContent = `Today (UTC): ${u} of ${l} comparisons used, ${Math.max(0, l - u)} left.`;
   btn.textContent = `Request ${x.extra} more for today`;
   btn.hidden = !x.can_request;
   if (x.granted_today) note.textContent = `Includes ${x.extra} extra today (day ${x.streak} of ${x.max_days} in a row).`;

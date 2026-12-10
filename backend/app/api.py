@@ -69,6 +69,7 @@ def body(event):
 # ------------------------------------------------------------------ routes
 def me(user, ev):
     return {"limits": db.limits(user["sub"]), "used_today": db.used_today(user["sub"]), "admin": user["admin"],
+            "unlimited": user["admin"],
             "extension": db.extension_status(user["sub"]),
             "max_stations": MAX_STATIONS, "formats": FORMATS, "retention_days": RETENTION_DAYS,
             "places": {"state": places.options("state"), "section": places.options("section")}}
@@ -110,7 +111,7 @@ def new_rbn_upload(user, ev):
     if not str(b.get("filename", "")).lower().endswith(".zip"):
         raise HttpError(400, "upload the RBN daily .zip file as downloaded from reversebeacon.net")
     try:
-        db.take(user["sub"], "rbn")
+        db.take(user["sub"], "rbn", unlimited=user["admin"])
     except db.QuotaExceeded:
         raise HttpError(429, f"daily limit reached ({db.LIMITS['rbn']} RBN uploads per day)")
     uid = uuid.uuid4().hex
@@ -141,7 +142,7 @@ def new_cabrillo_upload(user, ev):
     if not 0 < size <= MAX_CAB_BYTES:
         raise HttpError(400, "Cabrillo logs must be under 5 MB")
     try:
-        db.take(user["sub"], "cab")
+        db.take(user["sub"], "cab", unlimited=user["admin"])
     except db.QuotaExceeded:
         raise HttpError(429, f"daily limit reached ({db.LIMITS['cab']} Cabrillo files per day)")
     usage.save("cabrillo", {"user": usage.user_id(user["sub"])})
@@ -235,7 +236,7 @@ def new_job(user, ev):
     if not fmts:
         raise HttpError(400, "choose at least one output")
     try:
-        db.take(user["sub"], "jobs")
+        db.take(user["sub"], "jobs", unlimited=user["admin"])
     except db.QuotaExceeded:
         raise HttpError(429, f"daily limit reached ({db.limit(user['sub'], 'jobs')} analyses today); "
                              "you can request more under Your comparisons")
