@@ -573,14 +573,14 @@ def test_cabrillo_keeps_calls_and_exchanges():
     assert q.rcvd[0] == ("599", "14", "DX") and q.sent[1] == ("599", "05") and q.tx[1] == 1
 
 
-def _score(lines, contest_id):
+def _score(lines, contest_id, me="K2XYZ"):
     import pandas as pd
     import logstats
-    head = b"START-OF-LOG: 3.0\nCALLSIGN: K2XYZ\n"
+    head = f"START-OF-LOG: 3.0\nCALLSIGN: {me}\n".encode()
     log = cabrillo.parse(head + "\n".join(lines).encode() + b"\nEND-OF-LOG:\n")
     c = {"id": contest_id}
-    q, rules = logstats.enrich(log["qsos"], "K2XYZ", c, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
-    return logstats.summary("K2XYZ", q, rules, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
+    q, rules = logstats.enrich(log["qsos"], me, c, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
+    return logstats.summary(me, q, rules, pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30"))
 
 
 QSOS = [("14025", "DL1ABC", "14", "DX"), ("14026", "G4XYZ", "14", "DX"), ("14027", "VE3ABC", "04", "ON"),
@@ -756,3 +756,44 @@ def test_old_country_file_asks_for_a_later_one(monkeypatch):
     assert st["exact"] and st["use"] == 3541 and st["stale"] and st["archive"].endswith("/2026/")
     st = ctyfiles.status(contests.get("cqww-ssb-2025"))
     assert st["exact"] and not st["stale"]
+
+
+def test_arrldx_scoring_for_a_w_ve_station():
+    """ARRL DX (rules 2.3, 5.1, 5.2.2): 3 points per DX QSO, none for W/VE; DXCC entities per band, Sicily counts as
+    Italy, Hawaii is DX. By hand: DL, G, IT9, I2, DL (15m), KH6 = 6 QSOs, 18 points; 20m DL G I + 15m DL KH6 = 5
+    multipliers; 90 points."""
+    qs = [("14025", "DL1ABC"), ("14026", "G4XYZ"), ("14027", "IT9ABC"), ("14028", "I2ABC"), ("14029", "VE3ABC"),
+          ("14030", "DL1ABC"), ("21025", "DL1ABC"), ("21026", "KH6XX")]
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} K2XYZ 599 NY {c} 599 100" for i, (f, c) in enumerate(qs)],
+               "arrldx-cw-2026")
+    assert (s["points"], s["mult_dxcc"], s["mults"], s["score"], s["dupes"]) == (18, 5, 5, 90, 1)
+    assert "mult_sp" not in s and "mult_country" not in s and s["zone_mismatch_calls"] == 0
+
+
+def test_arrldx_scoring_for_a_dx_station():
+    """ARRL DX (5.2.3): a DX station counts states, DC and Canadian areas per band; DX-to-DX and KL7 QSOs score
+    nothing. By hand: K1ABC MA, W2X NY, VE3ABC ON on 20m, K1ABC MA on 15m = 12 points; 4 multipliers; 48."""
+    qs = [("14025", "K1ABC", "MA"), ("14026", "W2X", "NY"), ("14027", "VE3ABC", "ON"), ("14028", "KL7AA", "AK"),
+          ("14029", "JA1XYZ", "100"), ("21025", "K1ABC", "MA")]
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} DL1ABC 599 100 {c} 599 {x}" for i, (f, c, x) in enumerate(qs)],
+               "arrldx-cw-2026", me="DL1ABC")
+    assert (s["points"], s["mult_sp"], s["mults"], s["score"]) == (12, 4, 4, 48)
+
+
+def test_portable_call_with_parts_of_equal_length():
+    """VP2V/NN1C (2026 ARRL DX SSB) is in the British Virgin Islands: when both parts are the same length the first
+    is the prefix. It was looked up as the USA, so every W/VE log was one multiplier short on each band."""
+    import logstats
+    assert logstats.entity("VP2V/K2XY")[1] == "British Virgin Islands"
+    assert logstats.entity("K2XYZ/VP9")[1] == "Bermuda"
+    assert logstats.entity("VP2E/K2XYZ")[1] == "Anguilla"
+    assert logstats.entity("K2XYZ/4")[1] == "United States"
+
+
+def test_kg4_calls_outside_guantanamo():
+    """cty.dat lists all of KG4 as Guantanamo Bay, but only two-letter suffixes are issued there: KG4W and KG4USN
+    are USA (the 2026 ARRL DX DX-side logs worked dozens of them as W/VE stations)."""
+    import logstats
+    assert logstats.entity("KG4AA")[1] == "Guantanamo Bay"
+    assert logstats.entity("KG4W")[1] == "United States"
+    assert logstats.entity("KG4USN")[1] == "United States"

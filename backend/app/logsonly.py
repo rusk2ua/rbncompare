@@ -158,6 +158,11 @@ def rescoring_text(meta):
     rules = ls.rules_for(meta["contest_id"])
     if not rules:
         return f"<b>Scoring.</b> Not coded for {meta['contest']} yet: the logs are compared on QSOs, time and bands."
+    if rules.get("arrldx"):
+        return ("<b>Scoring.</b> ARRL DX rules: 3 points for each QSO between a W/VE station and a DX station (KH6, "
+                "KL7, CY9 and CY0 are DX). W/VE stations count DXCC entities other than the USA and Canada; DX stations "
+                "count states (the 48 contiguous states and DC) and provinces (Canadian provinces and territories, plus "
+                "Labrador). Multipliers count once per band. Dupes (the same call on the same band) score nothing.")
     p = rules["pts"]
     na = (f" ({p['na']} between different countries in North America)" if p["na"] != p["same_cont"] else "")
     return (f"<b>Scoring.</b> {rules['name']} rules: {p['cont']} points for a QSO with another continent, "

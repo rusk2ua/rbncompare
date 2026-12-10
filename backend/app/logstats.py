@@ -9,6 +9,11 @@ sponsors' rules (checked 2026-12-09):
     multipliers). Multipliers: zones and countries (DXCC plus WAE plus IG9/IH9), each once per band.
   CQ WW RTTY (cqwwrtty.com/rules.htm, IV): different continents 3, same continent 2, same country 1. Multipliers:
     zones, countries, and W/VE QTHs (48 contiguous states, DC, 14 Canadian areas), each once per band.
+  ARRL International DX CW and SSB (arrl.org/arrl-dx, rules PDF version 2.0, checked 2026-12-10): W/VE stations work
+    only DX and DX stations only W/VE (2.3; KH6, KL7, CY9 and CY0 are DX); every QSO 3 points (5.1). W/VE stations
+    count DXCC entities except USA and Canada (5.2.2); DX stations count the 48 contiguous states, DC, and the
+    Canadian provinces and territories plus Labrador (5.2.3, 5.2.3.1); each once per band. WAE-only entities in
+    cty.dat (4U1V, GM/s, IG9, IT9, JW/b, TA1) count as their DXCC entity.
 Other contests get everything except points and multipliers. A dupe (same call on the same band) scores nothing.
 """
 import pathlib
@@ -36,8 +41,16 @@ SCORING = {
     "cqww-ssb": dict(name="CQ WW", pts=dict(cont=3, same_cont=1, na=2, same=0), mults=("zone", "country")),
     "cqww-rtty": dict(name="CQ WW RTTY", pts=dict(cont=3, same_cont=2, na=2, same=1),
                       mults=("zone", "country", "qth")),
+    "arrldx-cw": dict(name="ARRL DX", arrldx=True, mults=("dxcc", "sp")),
+    "arrldx-ssb": dict(name="ARRL DX", arrldx=True, mults=("dxcc", "sp")),
 }
-MULT_LABEL = {"zone": "zones", "country": "countries", "qth": "W/VE QTHs"}
+WVE = {"K", "VE"}   # cty.dat primary prefixes of the USA and Canada (KH6, KL7, CY9, CY0 are their own entities)
+WAE_DXCC = {"4U1V": "OE", "GM/s": "GM", "IG9": "I", "IT9": "I", "JW/b": "JW", "TA1": "TA"}
+MTYPES = ("zone", "country", "qth", "dxcc", "sp")
+# ARRL DX uses the ARRL's own names (rules 5.2.2, 5.2.3)
+MULT_LABEL = {"zone": "zones", "country": "countries", "qth": "W/VE QTHs", "dxcc": "DXCC entities",
+              "sp": "states and provinces"}
+MULT_ONE = {"zone": "zone", "country": "country", "qth": "W/VE QTH", "dxcc": "DXCC entity", "sp": "state or province"}
 CONTINENTS = ["EU", "NA", "AS", "SA", "AF", "OC"]
 _CTY = None
 _CTY_CACHE = {}
@@ -116,7 +129,7 @@ def zone_mismatches(q):
 
 def entity(call):
     """(prefix, name, CQ zone, continent) for a call, or None. Portable forms: a short prefix part (VP2E/K2XYZ or
-    K2XYZ/VP9) decides; /P, /M, /QRP and the like are ignored; K2XYZ/4 stays in the home entity."""
+    K2XYZ/VP9) decides, and the first part when both are the same length (VP2V/K2XY); /P, /M, /QRP and the like are ignored; K2XYZ/4 stays in the home entity."""
     db = cty()
     call = call.upper().strip()
     if call in db["exact"]:
@@ -124,11 +137,13 @@ def entity(call):
     parts = [p for p in call.split("/") if p and p not in ("P", "M", "MM", "AM", "QRP", "A", "B", "R", "LH")]
     if not parts:
         return None
-    base = max(parts, key=len)
+    base = max(reversed(parts), key=len)   # equal lengths (VP2V/NN1C): the first part is the prefix
     others = [p for p in parts if p != base and not p.isdigit()]
     c = min(others, key=len) if others else base
     if c in db["exact"]:
         return db["exact"][c]
+    if re.fullmatch(r"KG4[A-Z]{1}|KG4[A-Z]{3}", c):
+        return db["pre"]["K"]   # only KG4 calls with a two-letter suffix are Guantanamo Bay; KG4W, KG4USN are USA
     for n in range(len(c), 0, -1):
         if c[:n] in db["pre"]:
             return db["pre"][c[:n]]
@@ -176,6 +191,8 @@ def enrich(log, mycall, contest, start, end):
         q["pts"] = np.nan
         q["new_mults"] = 0
         return q, None
+    if rules.get("arrldx"):
+        return _arrldx(q, ents, me, rules)
     p = rules["pts"]
     q["pts"] = [0 if d or e is None else p["same"] if e[0] == me[0] else
                 (p["na"] if me[3] == "NA" else p["same_cont"]) if e[3] == me[3] else p["cont"]
@@ -194,6 +211,28 @@ def enrich(log, mycall, contest, start, end):
         if m not in rules["mults"]:
             q[f"new_{m}"] = False
     q["new_zone"] = q.new_zone & ~q.dupe
+    q["new_mults"] = q[[f"new_{m}" for m in rules["mults"]]].astype(int).sum(axis=1)
+    return q, rules
+
+
+def _arrldx(q, ents, me, rules):
+    """ARRL DX scoring (see the module docstring): 3 points for each W/VE-DX QSO, DXCC entities for W/VE stations,
+    states and provinces for DX stations, once per band."""
+    wve = me[0] in WVE
+    rules = dict(rules, mults=("dxcc",) if wve else ("sp",))
+    ok = pd.Series([bool(e) and not d and (e[0] in WVE) != wve for e, d in zip(ents, q.dupe)], index=q.index)
+    q["pts"] = np.where(ok, 3, 0)
+    q["zone"] = None
+    rc = q.rcvd.map(lambda r: r[1:] if len(r) > 1 else r)
+    q["qth"] = [ALIASES.get(r[0], r[0]) if r and (r[0] in STATES or r[0] in CANADA) else None for r in rc]
+    q["dxcc"] = [WAE_DXCC.get(e[0], e[0]) if e else None for e in ents]
+    for m, col in (("dxcc", "dxcc"), ("sp", "qth")):
+        q[f"new_{m}"] = False
+        if m in rules["mults"]:
+            w = q[ok & q[col].notna()]
+            q.loc[w.index, f"new_{m}"] = ~w.duplicated(["band", col])
+    for m in ("zone", "country", "qth"):
+        q[f"new_{m}"] = False
     q["new_mults"] = q[[f"new_{m}" for m in rules["mults"]]].astype(int).sum(axis=1)
     return q, rules
 
@@ -232,7 +271,7 @@ def summary(call, q, rules, start, end, header=None):
         if "run_qsos" in s:
             s.update(run_mults=int(ok[ok.run.astype(bool)].new_mults.sum()),
                      sp_mults=int(ok[~ok.run.astype(bool)].new_mults.sum()))
-        zm = zone_mismatches(ok)
+        zm = [] if rules.get("arrldx") else zone_mismatches(ok)
         s["zone_mismatch"] = "; ".join(f"{c} (zone {z}, looked up as {n})" for c, z, n in zm[:6])
         s["zone_mismatch_calls"] = len(zm)
         claimed = (header or {}).get("CLAIMED-SCORE", "").replace(",", "").strip()
@@ -385,7 +424,7 @@ def analyze(stations, contest, start, end):
         if "tx" in q:
             S[-1]["tx_values"] = int(q.tx.dropna().nunique())
         cols = ["station", "time", "band", "khz", "call", "country", "continent", "dupe", "run", "pts", "new_mults"]
-        Q.append(q.assign(station=call)[cols + [c for c in ("new_zone", "new_country", "new_qth") if c in q]])
+        Q.append(q.assign(station=call)[cols + [f"new_{m}" for m in MTYPES if f"new_{m}" in q]])
     if not S:
         return {}
     T = {"log_summary": pd.DataFrame(S), "log_bands": pd.DataFrame(B),

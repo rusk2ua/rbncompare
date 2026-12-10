@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.10 (ARRL DX scoring)
+
+- Logs from the ARRL International DX Contest (CW and SSB) are now scored, from the ARRL's rules (version 2.0, read 2026-12-10). Each W/VE-to-DX QSO is worth 3 points. W/VE-to-W/VE and DX-to-DX QSOs score nothing, and KH6, KL7, CY9 and CY0 count as DX. W/VE stations count DXCC entities other than the USA and Canada. DX stations count the 48 contiguous states, DC, and the Canadian provinces and territories plus Labrador. Each multiplier counts once per band. WAE-only entries in cty.dat (IT9, GM/s, IG9, 4U1V, JW/b, TA1) count as their DXCC entity. The form's country-file prompt now covers ARRL DX too. ARRL DX reports use the ARRL's names for the multipliers, "DXCC entities" and "states and provinces".
+- Checked against 56 public 2026 logs: the top two W/VE and DX entries in each of SOHP, SOLP, SOUHP, SOULP, MSHP, M2 and MM, CW and SSB. Every rescored score is 0.4 to 7% above the published one (XE1GCF SSB 12%), which is what log checking removes. Multipliers are 0 to 12 above the published counts, and the DX side mostly matches exactly. The one exception is KH6J CW, one under on 15 m.
+- Portable calls whose parts are the same length (VP2V/NN1C) are looked up by the first part. VP2V/NN1C had been looked up as the USA, so W/VE logs from the 2026 SSB contest came out one multiplier short on each band.
+- KG4 calls are Guantanamo Bay only with a two-letter suffix; KG4W and KG4USN are looked up as the USA. cty.dat lists all of KG4 as Guantanamo. Treating the rest as the USA removed most of the zero-point QSOs in the DX logs and matches the published counts. This also applies to CQ WW.
+
 ## 2026.12.10 (country files uploaded like RBN data)
 
 - Country files are shared like RBN data. The form says which Contest Country Files release is in force for a rescored contest (the last before it started, or up to 7 days after) and whether it is on file; if not, it links to that year's archive on country-files.com and takes the zip. The site reads the release and date from the zip, checks them against cty.dat's version entry, and keeps the file for everyone. Comparisons don't wait: until the release is uploaded, logs are rescored with the release on file dated nearest the contest, and the report says the release in force wasn't on file.

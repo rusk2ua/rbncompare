@@ -47,7 +47,7 @@ def data(T, meta):
                         for o in logstats.off_periods(q[q.station == c], start, end)] for c in d["race"]}
     lb = T.get("log_bands")
     if p and lb is not None and len(lb):
-        mt = [m for m in ("zone", "country", "qth") if f"mult_{m}" in lb]
+        mt = [m for m in logstats.MTYPES if f"mult_{m}" in lb]
         q = T["log_qsos"]
         ok = q[~q.dupe].assign(cg=lambda x: x.continent.where(x.continent.isin(["EU", "NA"]), "other"))
         pv = ok.pivot_table(index=["station", "band", "cg"], values="pts", aggfunc="sum").pts

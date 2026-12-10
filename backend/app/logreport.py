@@ -28,8 +28,8 @@ def pct(a, b):
 
 def mlab(v, m):
     """'+4 zones', '+1 W/VE QTH'."""
-    lab = logstats.MULT_LABEL[m]
-    return f"{v:+d} {lab[:-1] if abs(v) == 1 else lab}".replace("-", "−")
+    lab = logstats.MULT_ONE[m] if abs(v) == 1 else logstats.MULT_LABEL[m]
+    return f"{v:+d} {lab}".replace("-", "−")
 
 
 def summaries(T):
@@ -210,7 +210,7 @@ def gap_text(T, bands):
     if not P:
         return []
     lb = T["log_bands"].set_index(["call", "band"])
-    mt = [m for m in ("zone", "country", "qth") if f"mult_{m}" in lb]
+    mt = [m for m in logstats.MTYPES if f"mult_{m}" in lb]
     r = _fmt()
     out = []
     S = summaries(T)
@@ -331,7 +331,7 @@ def sp_text(T):
     if len(out) >= 2:
         q = T["log_qsos"]
         sp = q[(~q.dupe) & (q.run == False)]  # noqa: E712
-        ty = [m for m in ("zone", "country", "qth") if f"mult_{m}" in S]
+        ty = [m for m in logstats.MTYPES if f"mult_{m}" in S]
         beat = {}
         for a, b in pairs(T):
             d = {m: int(sp[sp.station == a][f"new_{m}"].sum() - sp[sp.station == b][f"new_{m}"].sum()) for m in ty}
@@ -510,7 +510,7 @@ def score_table(T):
     if S is None or "score" not in S or S.score.isna().all():
         return None
     r = _fmt()
-    mt = [m for m in ("zone", "country", "qth") if f"mult_{m}" in S]
+    mt = [m for m in logstats.MTYPES if f"mult_{m}" in S]
     rows = []
     for c, s in S.iterrows():
         if pd.isna(s.score):

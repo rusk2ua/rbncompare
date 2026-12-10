@@ -490,7 +490,7 @@ def infographic(T, meta, findings):
 
 
 # ------------------------------------------------------------------ log charts
-MULT_SHADES = {"zone": "#3b3a36", "country": "#8a8984", "qth": "#c9c8c1"}
+MULT_SHADES = {"zone": "#3b3a36", "country": "#8a8984", "qth": "#c9c8c1", "dxcc": "#8a8984", "sp": "#c9c8c1"}
 CONT_SHADES = {"EU": "#3b3a36", "NA": "#8a8984", "other": "#c9c8c1"}
 
 
@@ -659,9 +659,10 @@ def score_gap(T, meta):
     if len(pair[1]) > 1:
         return score_gap_many(T, meta, *pair)
     a, b = pair[0], pair[1][0]
+    import logstats
     lb, q = T["log_bands"], T["log_qsos"]
     bands = [x for x in meta["bands"] if x in set(lb.band)]
-    mtypes = [m for m in ("zone", "country", "qth") if f"mult_{m}" in lb]
+    mtypes = [m for m in logstats.MTYPES if f"mult_{m}" in lb]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 0.9 + 0.42 * len(bands)), sharey=True)
     ya = np.arange(len(bands))[::-1]
 
@@ -686,7 +687,6 @@ def score_gap(T, meta):
         ax.set_title(title, fontsize=9)
         ax.grid(axis="y", visible=False)
 
-    import logstats
     bars(ax1, [(logstats.MULT_LABEL[m], diff(f"mult_{m}")) for m in mtypes],
          {logstats.MULT_LABEL[m]: MULT_SHADES[m] for m in mtypes}, f"Multipliers: {a} minus {b}")
     p = q[~q.dupe].assign(cg=lambda d: d.continent.where(d.continent.isin(["EU", "NA"]), "other"))
