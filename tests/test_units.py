@@ -797,3 +797,79 @@ def test_kg4_calls_outside_guantanamo():
     assert logstats.entity("KG4AA")[1] == "Guantanamo Bay"
     assert logstats.entity("KG4W")[1] == "United States"
     assert logstats.entity("KG4USN")[1] == "United States"
+
+
+def test_wpx_prefixes():
+    """CQ WPX V.C.1 examples (cqwpx.com/rules.htm): the prefix is the part before the suffix; a portable designator
+    becomes the prefix, with a 0 added when it has no number; a call with no number gets a 0 after two letters."""
+    import logstats
+    cases = {"N8BJQ": "N8", "WD8ABC": "WD8", "HG19XYZ": "HG19", "LY1000X": "LY1000", "3DA0XYZ": "3DA0", "9A1A": "9A1",
+             "2E0ABC": "2E0", "PA/N8BJQ": "PA0", "XEFTJW": "XE0", "K2XYZ/KH6": "KH6", "VP2V/K2XY": "VP2",
+             "K2XYZ/P": "K2", "K2XYZ/4": "K4", "K2XYZ/QRP": "K2"}
+    assert {c: logstats.wpx_prefix(c) for c in cases} == cases
+
+
+def test_wpx_scoring_by_hand():
+    """CQ WPX CW (V.B): from K2XYZ, DL1ABC on 20m 3, on 40m 6; XE1ABC (NA, other country) 20m 2, 40m 4; K1ABC (same
+    country) 1 on any band; G4XYZ 3; DL1ABC again on 20m is a dupe. Points 3+6+2+4+1+1+3 = 20. Prefixes once in the
+    contest: DL1, XE1, K1, G4 = 4. Score 80."""
+    qs = [("14025", "DL1ABC"), ("7025", "DL1ABC"), ("14026", "XE1ABC"), ("7026", "XE1ABC"), ("14027", "K1ABC"),
+          ("7027", "K1ABC"), ("14028", "G4XYZ"), ("14029", "DL1ABC")]
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} K2XYZ 599 {i + 1} {c} 599 {i + 1}" for i, (f, c) in enumerate(qs)],
+               "cqwpx-cw-2026")
+    assert (s["points"], s["mult_prefix"], s["score"], s["dupes"]) == (20, 4, 80, 1)
+
+
+def test_naqp_scoring_by_hand():
+    """NAQP (rules 11-13): 1 point per QSO; states, provinces and North American entities per band. From K2XYZ: K1ABC
+    MA, VE3ABC ON, XE1ABC (XE), DL1ABC (DX, 1 point, no multiplier) and KH6XX HI on 20m; K1ABC MA on 40m. Six QSOs;
+    20m MA ON XE1? HI = 4, 40m MA = 1; 5 multipliers; score 30."""
+    qs = [("14025", "K1ABC", "MA"), ("14026", "VE3ABC", "ON"), ("14027", "XE1ABC", "XE"), ("14028", "DL1ABC", "DX"),
+          ("14029", "KH6XX", "HI"), ("7025", "K1ABC", "MA")]
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} K2XYZ RUS NY {c} BOB {x}" for i, (f, c, x) in enumerate(qs)],
+               "naqp-cw-2026")
+    assert (s["points"], s["mult_naqp"], s["score"]) == (6, 5, 30)
+
+
+def test_naqp_dx_station_scores_only_north_america():
+    """A non-North American station's QSOs count only with North American stations (rule 12)."""
+    qs = [("14025", "K1ABC", "MA"), ("14026", "G4XYZ", "DX")]
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} DL1ABC HANS DX {c} BOB {x}" for i, (f, c, x) in enumerate(qs)],
+               "naqp-cw-2026", me="DL1ABC")
+    assert (s["points"], s["mult_naqp"], s["score"]) == (1, 1, 1)
+
+
+def test_sweepstakes_scoring_by_hand():
+    """Sweepstakes (2.2, 5.1, 5.2): each station once whatever the band, 2 points; sections once in the contest.
+    K1ABC CT on 20m, W1AW CT, VE3ABC ONE, K1ABC again on 40m (dupe), KL7AA AK, DL1ABC (not W/VE, no section).
+    Points 2 x 4 = 8; sections CT, ONE, AK = 3; score 24."""
+    qs = [("14025", "K1ABC", "CT"), ("14026", "W1AW", "CT"), ("14027", "VE3ABC", "ONE"), ("7025", "K1ABC", "CT"),
+          ("14028", "KL7AA", "AK"), ("14029", "DL1ABC", "DX")]
+    s = _score([f"QSO: {f} CW 2026-11-28 00{i:02d} K2XYZ {i + 1} A 79 WNY {c} {i + 1} B 55 {x}"
+                for i, (f, c, x) in enumerate(qs)], "ss-cw-2026")
+    assert (s["points"], s["mult_section"], s["score"], s["dupes"]) == (8, 3, 24, 1)
+
+
+def test_sweepstakes_24_hour_limit():
+    """Sweepstakes 1.1 and the information package: QSOs at 0114 and 0145 are 30 empty minutes apart, off time; 0115
+    to 0143 isn't. QSOs after 24 hours of operating don't count."""
+    import pandas as pd
+    import logstats
+    every20 = lambda start, n: list(pd.date_range(start, periods=n, freq="20min"))
+    # QSOs every 20 minutes: the minute of the first plus 20 per QSO; 1 + 20 x 71 = 1421 minutes in, the next is over
+    assert logstats.ss_counted(pd.Series(every20("2026-11-07 21:00", 73))) == [True] * 72 + [False]
+    # a 31-minute step (0114 to 0145) is off time and costs one minute, so one more QSO fits
+    t = [pd.Timestamp("2026-11-07 21:00"), pd.Timestamp("2026-11-07 21:31")] + every20("2026-11-07 21:51", 72)
+    assert logstats.ss_counted(pd.Series(t)) == [True] * 73 + [False]
+    # a 30-minute step (0114 to 0144, 29 empty minutes) is operating time
+    t = [pd.Timestamp("2026-11-07 21:00"), pd.Timestamp("2026-11-07 21:30")] + every20("2026-11-07 21:50", 72)
+    assert logstats.ss_counted(pd.Series(t)).count(True) == 72   # 1 + 30 + 20 x 70 = 1431 minutes
+
+
+def test_every_scored_contest_has_a_scoring_note():
+    """Logs-only (SSB) reports describe the scoring for each coded contest without failing."""
+    import logsonly
+    import logstats
+    for k, v in logstats.SCORING.items():
+        t = logsonly.rescoring_text({"contest_id": f"{k}-2026", "contest": v["name"]})
+        assert t.startswith("<b>Scoring.</b>") and "Not coded" not in t, k

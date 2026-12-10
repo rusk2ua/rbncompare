@@ -163,6 +163,20 @@ def rescoring_text(meta):
                 "KL7, CY9 and CY0 are DX). W/VE stations count DXCC entities other than the USA and Canada; DX stations "
                 "count states (the 48 contiguous states and DC) and provinces (Canadian provinces and territories, plus "
                 "Labrador). Multipliers count once per band. Dupes (the same call on the same band) score nothing.")
+    kind = rules.get("kind")
+    if kind == "wpx":
+        return ("<b>Scoring.</b> CQ WPX rules: 3 points for a QSO with another continent, 1 with another country on the "
+                "same continent (2 between countries in North America), 1 within the same country; points on 40, 80 and "
+                "160 meters count double, except within the same country. Multipliers: prefixes, once in the contest "
+                "whatever the band. Dupes (the same call on the same band) score nothing.")
+    if kind == "naqp":
+        return ("<b>Scoring.</b> NAQP rules: 1 point per QSO, with a North American station at one end. Multipliers: "
+                "the 50 states, DC, the 13 Canadian provinces and territories, and other North American countries, "
+                "each once per band. Dupes (the same call on the same band) score nothing.")
+    if kind == "ss":
+        return ("<b>Scoring.</b> Sweepstakes rules: 2 points per QSO, each station once whatever the band. "
+                "Multipliers: the 85 ARRL and RAC sections, once in the contest. QSOs after 24 hours of operating "
+                "(off time is 30 minutes or more with no QSO) don't count.")
     p = rules["pts"]
     na = (f" ({p['na']} between different countries in North America)" if p["na"] != p["same_cont"] else "")
     return (f"<b>Scoring.</b> {rules['name']} rules: {p['cont']} points for a QSO with another continent, "

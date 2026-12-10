@@ -14,6 +14,17 @@ sponsors' rules (checked 2026-12-09):
     count DXCC entities except USA and Canada (5.2.2); DX stations count the 48 contiguous states, DC, and the
     Canadian provinces and territories plus Labrador (5.2.3, 5.2.3.1); each once per band. WAE-only entities in
     cty.dat (4U1V, GM/s, IG9, IT9, JW/b, TA1) count as their DXCC entity.
+  CQ WPX CW and SSB (cqwpx.com/rules.htm, read 2026-12-10), V.B: other continent 3 points (6 on 40, 80, 160); same
+    continent, other country 1 (2), but 2 (4) between countries in North America; same country 1 on any band. WPX
+    RTTY (cqwpxrtty.com/rules.htm): other continent 3 (6 on 40 and 80), same continent 2 (4), same country 1 (2).
+    Multipliers (V.C): prefixes, once in the contest whatever the band (wpx_prefix).
+  NAQP CW, SSB and RTTY (ncjweb.com/NAQP-Rules.pdf, 2026 rules, read 2026-12-10): 1 point per valid QSO, which must
+    have a North American station at one end (rules 3, 12); multipliers (11) are the 50 states, DC, the 13 Canadian
+    provinces and territories, and other North American DXCC entities, each once per band. Hawaii is North American.
+  ARRL Sweepstakes CW and Phone (arrl.org/sweepstakes, rules version 2.2, read 2026-12-10): W/VE stations work only
+    W/VE (2.1), each station once whatever the band (2.2), 2 points per QSO (5.1); multipliers are the 85 ARRL/RAC
+    sections, once in the contest (5.2). QSOs after 24 hours of operating don't count (1.1, 1.2): a gap counts as off
+    time when the QSOs on either side are at least 31 minutes apart (30 empty minutes; the information package).
 Other contests get everything except points and multipliers. A dupe (same call on the same band) scores nothing.
 """
 import pathlib
@@ -41,16 +52,33 @@ SCORING = {
     "cqww-ssb": dict(name="CQ WW", pts=dict(cont=3, same_cont=1, na=2, same=0), mults=("zone", "country")),
     "cqww-rtty": dict(name="CQ WW RTTY", pts=dict(cont=3, same_cont=2, na=2, same=1),
                       mults=("zone", "country", "qth")),
+    "cqwpx-cw": dict(name="CQ WPX", kind="wpx", wpx=dict(cont=3, same_cont=1, na=2, same=1, same_low=1),
+                     mults=("prefix",)),
+    "cqwpx-ssb": dict(name="CQ WPX", kind="wpx", wpx=dict(cont=3, same_cont=1, na=2, same=1, same_low=1),
+                      mults=("prefix",)),
+    "cqwpx-rtty": dict(name="CQ WPX RTTY", kind="wpx", wpx=dict(cont=3, same_cont=2, na=2, same=1, same_low=2),
+                       mults=("prefix",)),
+    "naqp-cw": dict(name="NAQP", kind="naqp", mults=("naqp",)),
+    "naqp-ssb": dict(name="NAQP", kind="naqp", mults=("naqp",)),
+    "naqp-rtty": dict(name="NAQP", kind="naqp", mults=("naqp",)),
+    "ss-cw": dict(name="Sweepstakes", kind="ss", mults=("section",)),
+    "ss-ssb": dict(name="Sweepstakes", kind="ss", mults=("section",)),
     "arrldx-cw": dict(name="ARRL DX", arrldx=True, mults=("dxcc", "sp")),
     "arrldx-ssb": dict(name="ARRL DX", arrldx=True, mults=("dxcc", "sp")),
 }
 WVE = {"K", "VE"}   # cty.dat primary prefixes of the USA and Canada (KH6, KL7, CY9, CY0 are their own entities)
 WAE_DXCC = {"4U1V": "OE", "GM/s": "GM", "IG9": "I", "IT9": "I", "JW/b": "JW", "TA1": "TA"}
-MTYPES = ("zone", "country", "qth", "dxcc", "sp")
+MTYPES = ("zone", "country", "qth", "dxcc", "sp", "prefix", "naqp", "section")
 # ARRL DX uses the ARRL's own names (rules 5.2.2, 5.2.3)
 MULT_LABEL = {"zone": "zones", "country": "countries", "qth": "W/VE QTHs", "dxcc": "DXCC entities",
-              "sp": "states and provinces"}
-MULT_ONE = {"zone": "zone", "country": "country", "qth": "W/VE QTH", "dxcc": "DXCC entity", "sp": "state or province"}
+              "sp": "states and provinces", "prefix": "prefixes", "naqp": "multipliers", "section": "sections"}
+MULT_ONE = {"zone": "zone", "country": "country", "qth": "W/VE QTH", "dxcc": "DXCC entity", "sp": "state or province", "prefix": "prefix",
+            "naqp": "multiplier", "section": "section"}
+LOW_BANDS = {"160m", "80m", "40m"}
+NAQP_CANADA = {"BC", "AB", "SK", "MB", "ON", "QC", "NB", "NS", "PE", "NL", "YT", "NT", "NU"}
+NAQP_ALIASES = {"NF": "NL", "PEI": "PE", "NWT": "NT", "LB": "NL", "PQ": "QC", "QUE": "QC", "YK": "YT"}
+SS_ALIASES = {"GTA": "GH", "NT": "TER", "YT": "TER", "NU": "TER", "NWT": "TER"}
+SS_HOURS = 24
 CONTINENTS = ["EU", "NA", "AS", "SA", "AF", "OC"]
 _CTY = None
 _CTY_CACHE = {}
@@ -193,6 +221,13 @@ def enrich(log, mycall, contest, start, end):
         return q, None
     if rules.get("arrldx"):
         return _arrldx(q, ents, me, rules)
+    if rules.get("kind"):
+        q, rules = KINDS[rules["kind"]](q, ents, me, rules)
+        for m in MTYPES:
+            if f"new_{m}" not in q:
+                q[f"new_{m}"] = False
+        q["new_mults"] = q[[f"new_{m}" for m in rules["mults"]]].astype(int).sum(axis=1)
+        return q, rules
     p = rules["pts"]
     q["pts"] = [0 if d or e is None else p["same"] if e[0] == me[0] else
                 (p["na"] if me[3] == "NA" else p["same_cont"]) if e[3] == me[3] else p["cont"]
@@ -237,6 +272,109 @@ def _arrldx(q, ents, me, rules):
     return q, rules
 
 
+def wpx_prefix(call):
+    """CQ WPX prefix (rules V.C.1): the letters and numbers before the suffix (N8, WD8, HG19, LY1000, 3DA0). A portable
+    designator becomes the prefix (VP2V/K2XYZ is VP2, K2XYZ/KH6 is KH6); one with no number gets a 0 after its letters
+    (PA/K2XYZ is PA0), and so does a call with no number (RAEM is RA0). K2XYZ/4 is K4 (the call area changes).
+    /P, /M, /MM, /AM, /QRP and license-class identifiers (/A, /E, /J) don't count."""
+    parts = [p for p in call.upper().split("/") if p and p not in ("P", "M", "MM", "AM", "QRP", "A", "E", "J", "R", "LH")]
+    if not parts:
+        return None
+    base = max(reversed(parts), key=len)
+    des = [p for p in parts if p != base]
+    m = re.match(r"^(.*?\d+)[A-Z]+$", base)
+    home = m.group(1) if m else (base[:2] + "0" if base.isalpha() else base)
+    if not des:
+        return home
+    d = des[0]
+    if d.isdigit():
+        return re.sub(r"\d+$", d, home)
+    m = re.match(r"^(.*?\d+)[A-Z]*$", d)
+    return m.group(1) if m else d[:2] + "0"
+
+
+def _wpx(q, ents, me, rules):
+    p = rules["wpx"]
+    pts = []
+    for e, d, b in zip(ents, q.dupe, q.band):
+        low = b in LOW_BANDS
+        if d or e is None:
+            pts.append(0)
+        elif e[0] == me[0]:
+            pts.append(p["same_low"] if low else p["same"])
+        elif e[3] != me[3]:
+            pts.append(p["cont"] * (2 if low else 1))
+        else:
+            v = p["na"] if me[3] == "NA" and p["na"] != p["same_cont"] and rules["name"] == "CQ WPX" else p["same_cont"]
+            pts.append(v * (2 if low else 1))
+    q["pts"] = pts
+    q["prefix"] = [wpx_prefix(c) if c else None for c in q.call]
+    ok = ~q.dupe & q.prefix.notna()
+    w = q[ok]
+    q["new_prefix"] = False
+    q.loc[w.index, "new_prefix"] = ~w.duplicated(["prefix"])
+    return q, rules
+
+
+def _naqp_mult(r, e):
+    """The NAQP multiplier for a QSO: the state or province received, else the North American DXCC entity."""
+    loc = NAQP_ALIASES.get(r[-1], r[-1]) if r else ""
+    if loc in STATES or loc in ("AK", "HI") or loc in NAQP_CANADA:
+        return loc
+    if e and e[0] in ("KH6", "KL"):
+        return {"KH6": "HI", "KL": "AK"}[e[0]]
+    if e and e[3] == "NA" and e[0] not in WVE:
+        return e[0]
+    return None
+
+
+def _naqp(q, ents, me, rules):
+    na = lambda e: bool(e) and (e[3] == "NA" or e[0] == "KH6")
+    i_na = na(me)
+    ok = pd.Series([bool(e) and not d and (i_na or na(e)) for e, d in zip(ents, q.dupe)], index=q.index)
+    q["pts"] = np.where(ok, 1, 0)
+    q["naqp"] = [_naqp_mult(r, e) for r, e in zip(q.rcvd, ents)]
+    w = q[ok & q.naqp.notna()]
+    q["new_naqp"] = False
+    q.loc[w.index, "new_naqp"] = ~w.duplicated(["band", "naqp"])
+    return q, rules
+
+
+def ss_counted(times):
+    """True for the QSOs inside the first 24 hours of operating (Sweepstakes 1.1, 1.2). Operating time runs from the
+    first QSO; a gap between QSOs at least 31 minutes apart (30 empty minutes) is off time, and the QSO minute after
+    it starts operating again."""
+    t = pd.Series(times).dt.floor("min").reset_index(drop=True)
+    used, out, prev = 0.0, [], None
+    for x in t:
+        if prev is not None:
+            d = (x - prev).total_seconds() / 60
+            used += 1 if d >= 31 else d
+        else:
+            used = 1
+        out.append(used <= SS_HOURS * 60)
+        prev = x
+    return out
+
+
+def _ss(q, ents, me, rules):
+    q["dupe"] = q.duplicated(["call"])
+    sec = [SS_ALIASES.get(r[-1], r[-1]) if len(r) else None for r in q.rcvd]
+    import places
+    q["section"] = [x if x in places.SECTIONS else None for x in sec]
+    inside = pd.Series(ss_counted(q.time), index=q.index)
+    q["late"] = ~inside
+    ok = ~q.dupe & q.section.notna() & inside
+    q["pts"] = np.where(ok, 2, 0)
+    w = q[ok]
+    q["new_section"] = False
+    q.loc[w.index, "new_section"] = ~w.duplicated(["section"])
+    return q, rules
+
+
+KINDS = {"wpx": _wpx, "naqp": _naqp, "ss": _ss}
+
+
 def off_periods(q, start, end, minutes=OFF_MIN):
     """Gaps of at least `minutes` with no QSO, including before the first and after the last: [(from, to, hours)]."""
     t = list(q.time.sort_values())
@@ -271,7 +409,7 @@ def summary(call, q, rules, start, end, header=None):
         if "run_qsos" in s:
             s.update(run_mults=int(ok[ok.run.astype(bool)].new_mults.sum()),
                      sp_mults=int(ok[~ok.run.astype(bool)].new_mults.sum()))
-        zm = [] if rules.get("arrldx") else zone_mismatches(ok)
+        zm = [] if rules.get("arrldx") or rules.get("kind") else zone_mismatches(ok)
         s["zone_mismatch"] = "; ".join(f"{c} (zone {z}, looked up as {n})" for c, z, n in zm[:6])
         s["zone_mismatch_calls"] = len(zm)
         claimed = (header or {}).get("CLAIMED-SCORE", "").replace(",", "").strip()

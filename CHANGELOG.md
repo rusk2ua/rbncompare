@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.10 (WPX, NAQP and Sweepstakes scoring)
+
+- CQ WPX (CW, SSB, RTTY), NAQP (CW, SSB, RTTY) and ARRL Sweepstakes (CW, Phone) logs are now scored, from the sponsors' 2026 rules.
+  - WPX points depend on continent and band: 40, 80 and 160 m count double, except same-country QSOs on CW and SSB. Multipliers are prefixes, once in the contest, using the prefix rules in V.C.1.
+  - NAQP is 1 point per QSO with a North American station at one end. Multipliers are states, DC, the 13 Canadian provinces and territories, and North American entities, once per band.
+  - Sweepstakes is 2 points per QSO, each station once whatever the band. Multipliers are the 85 sections, once in the contest. QSOs after 24 hours of operating don't count, where a gap counts as off time when the QSOs either side are at least 31 minutes apart.
+- Checked against 24 public 2025 Sweepstakes logs and 24 public 2026 WPX logs: the top two in each single-op and multi category, CW and SSB.
+  - Sweepstakes: sections are equal to the published counts or one more, and scores are 0.8 to 6% above, before log checking.
+  - WPX: scores are within 0.5% of the claimed score in each log's header, and 4 to 28% above the published scores. WPX log checking takes off twice the QSO points for each busted call.
+- NAQP doesn't publish logs, so its scoring is checked only by the hand-worked tests.
+- Logs-only (SSB) reports describe the scoring for each of these contests.
+
 ## 2026.12.10 (ARRL DX scoring)
 
 - Logs from the ARRL International DX Contest (CW and SSB) are now scored, from the ARRL's rules (version 2.0, read 2026-12-10). Each W/VE-to-DX QSO is worth 3 points. W/VE-to-W/VE and DX-to-DX QSOs score nothing, and KH6, KL7, CY9 and CY0 count as DX. W/VE stations count DXCC entities other than the USA and Canada. DX stations count the 48 contiguous states, DC, and the Canadian provinces and territories plus Labrador. Each multiplier counts once per band. WAE-only entries in cty.dat (IT9, GM/s, IG9, 4U1V, JW/b, TA1) count as their DXCC entity. The form's country-file prompt now covers ARRL DX too. ARRL DX reports use the ARRL's names for the multipliers, "DXCC entities" and "states and provinces".
