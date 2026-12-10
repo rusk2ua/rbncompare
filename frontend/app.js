@@ -150,6 +150,12 @@ function renderContests(selectId) {
     partial.forEach((c) => g2.append(el('option', {value: c.id, text: `${c.name} (${c.start.slice(0, 10)}): needs ${c.missing_days.join(', ')}`})));
     sel.append(g2);
   }
+  const logs = state.contests.filter((c) => c.logs_only).reverse();
+  if (logs.length) {
+    const g3 = el('optgroup', {label: 'SSB: compared from the logs only'});
+    logs.forEach((c) => g3.append(el('option', {value: c.id, text: `${c.name} (${c.start.slice(0, 10)})`})));
+    sel.append(g3);
+  }
   if (keep && state.contests.some((c) => c.id === keep)) sel.value = keep;
   contestChanged();
 }
@@ -161,8 +167,11 @@ function contestChanged() {
     const where = {grid: 'grid square (the exchange)', section: 'grid square, else ARRL/RAC section', state: 'grid square, else state or province'}[c.location];
     info.textContent = `${c.mode === 'MIXED' ? 'Mixed mode (CW and RTTY spots analyzed)' : c.mode} · ` +
       `${fmtDate(c.start)} to ${fmtDate(c.end)} UTC · bands ${c.bands.join(', ')} · exchange: ${c.exchange || 'n/a'} · ` +
-      `station location by ${where}` + (c.missing_days.length ? ` · RBN data still needed for ${c.missing_days.join(', ')}` : '');
+      (c.logs_only ? 'compared from the logs only: the RBN doesn\'t spot SSB, so upload a Cabrillo log for every ' +
+        'station; the report rescores and compares the logs (no signal or reach)' :
+        `station location by ${where}` + (c.missing_days.length ? ` · RBN data still needed for ${c.missing_days.join(', ')}` : ''));
   }
+  $('#regions-card').hidden = !!(c && c.logs_only);
   $$('.station').forEach(updateStationFields);
 }
 
@@ -200,7 +209,7 @@ async function uploadRbn(files) {
         msg += ` No contest in the calendar covers ${s.day}; ask the site admin to add it.`;
         li.className = 'warn';
       } else if (!analyzed.length) {
-        msg += ` ${s.day} is ${matched.map((c) => c.name).join(' / ')}, an SSB contest; the RBN does not spot SSB, so it can't be compared.`;
+        msg += ` ${s.day} is ${matched.map((c) => c.name).join(' / ')}, an SSB contest; the RBN does not spot SSB, so no RBN data is needed: choose it under "SSB: compared from the logs only" and upload each station's Cabrillo log.`;
         li.className = 'warn';
       } else {
         msg += ' Contest: ' + analyzed.map((c) => c.name + (c.ready ? ' (ready)' : ` (still needs ${c.missing_days.join(', ')})`)).join('; ');
@@ -261,7 +270,7 @@ function updateStationFields(node) {
   const bands = c ? c.bands : [];
   const bandSel = $('.band', node);
   const keep = bandSel.value;
-  bandSel.replaceChildren(el('option', {value: '', text: 'Detect from spots'}),
+  bandSel.replaceChildren(el('option', {value: '', text: c && c.logs_only ? 'Detect from the log' : 'Detect from spots'}),
     ...bands.map((b) => el('option', {value: b, text: b})));
   bandSel.value = bands.includes(keep) ? keep : '';
   $('.band-wrap', node).hidden = $('.cat', node).value !== 'sosb';
@@ -352,9 +361,16 @@ async function runJob() {
   const stations = readStations();
   const formats = $$('#formats input:checked').map((i) => i.value);
   const regions = $$('#regions input:checked').map((i) => i.value);
-  if (!regions.length) { out.className = 'status bad'; out.textContent = 'Choose at least one skimmer region.'; return; }
-  if (!c || !c.ready) { out.className = 'status bad'; out.textContent = 'Choose a contest that has all its RBN data.'; return; }
+  const logsOnly = !!(c && c.logs_only);
+  if (!regions.length && !logsOnly) { out.className = 'status bad'; out.textContent = 'Choose at least one skimmer region.'; return; }
+  if (!c || !(c.ready || logsOnly)) { out.className = 'status bad'; out.textContent = 'Choose a contest that has all its RBN data.'; return; }
   if (!stations.length) { out.className = 'status bad'; out.textContent = 'Enter at least one call.'; return; }
+  const noLog = stations.filter((s) => !s.cabrillo).map((s) => s.call);
+  if (logsOnly && noLog.length) {
+    out.className = 'status bad';
+    out.textContent = `${c.name} is compared from the logs alone: upload a Cabrillo log for ${noLog.join(', ')}.`;
+    return;
+  }
   $('#run').disabled = true;
   $('#new-comparison').disabled = true;
   out.className = 'status';
@@ -414,7 +430,8 @@ async function loadJobs() {
     row.append(el('div', {class: 'title', text: `${j.contest_name}: ${j.calls.join(', ')}`}));
     const status = j.status === 'running' && j.stage ? `running (${j.stage.toLowerCase()})` : j.status;
     const meta = `${fmtDate(j.created)} UTC · ${status}` + (j.expires ? ` · deleted ${j.expires}` : '') +
-      (j.regions && j.regions.length < 8 ? ` · skimmers: ${j.regions.join(', ')}` : '') +
+      (j.regions && j.regions.length && j.regions.length < 8 ? ` · skimmers: ${j.regions.join(', ')}` : '') +
+      (j.summary && j.summary.logs_only ? ' · logs only' : '') +
       (j.summary && j.summary.not_heard && j.summary.not_heard.length ? ` · not spotted: ${j.summary.not_heard.join(', ')}` : '');
     row.append(el('span', {class: 'meta', text: meta}));
     if (j.status === 'error') row.append(el('span', {class: 'meta bad', text: j.error || ''}));

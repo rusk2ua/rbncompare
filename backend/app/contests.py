@@ -8,6 +8,7 @@ import storage
 CAL_KEY = "calendar/contests.json"
 BUNDLED = pathlib.Path(__file__).parent / "data" / "contests.json"
 ANALYZED_MODES = {"CW", "RTTY", "MIXED"}
+LOGS_ONLY_MODES = {"SSB"}   # compared from Cabrillo logs alone (logsonly.py): the RBN does not spot SSB
 BAND_ORDER = ["160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m"]
 
 
@@ -89,7 +90,7 @@ def public(c, have=None):
     return {k: c.get(k) for k in ("id", "name", "mode", "start", "end", "bands", "exchange", "location", "source",
                                    "checked", "notes", "max_power", "multi_power")} | {
         "days": need, "missing_days": missing, "ready": not missing and c["mode"] in ANALYZED_MODES,
-        "analyzed": c["mode"] in ANALYZED_MODES}
+        "analyzed": c["mode"] in ANALYZED_MODES, "logs_only": c["mode"] in LOGS_ONLY_MODES}
 
 
 def get(contest_id):

@@ -26,7 +26,11 @@ CANADA = {"NB", "NS", "QC", "ON", "MB", "SK", "AB", "BC", "NT", "NWT", "NF", "NL
 ALIASES = {"NWT": "NT", "NL": "NF", "PE": "PEI"}
 RUN_KHZ = 0.5       # a QSO within this of the one before or after it on the band, ...
 RUN_GAP_MIN = 15    # ... and within this many minutes, was made on a held (CQ) frequency
-OFF_MIN = 60        # CQ WW's off-time rule: 60 minutes or more with no QSO logged
+OFF_MIN = 60        # an off time is 60 minutes or more with no QSO logged: CQ WW rule V.B.1 (Classic overlay; single
+                    # ops have no time limit, V.A.1); cqww.com/rules.htm, checked 2026-12-10
+HELD_GAP_MIN = 10   # a run frequency stays held from one run QSO on it to the next no more than this apart,
+HELD_MIN_QSOS = 3   # ... once it has at least this many run QSOs (bands running at once)
+MULTI_SPAN_MIN = 10 # stretches with three or more held run frequencies shorter than this are not listed
 SCORING = {
     "cqww-cw": dict(name="CQ WW", pts=dict(cont=3, same_cont=1, na=2, same=0), mults=("zone", "country")),
     "cqww-ssb": dict(name="CQ WW", pts=dict(cont=3, same_cont=1, na=2, same=0), mults=("zone", "country")),
@@ -57,6 +61,41 @@ def cty():
                 (exact if eq else pre)[p] = (prim, name, int(z.group(1)) if z else cq, c.group(1) if c else cont)
         _CTY = {"pre": pre, "exact": exact}
     return _CTY
+
+
+def entity_zones():
+    """{entity prefix: set of CQ zones its cty.dat entries use}."""
+    db = cty()
+    if "zones" not in db:
+        z = {}
+        for e in list(db["pre"].values()) + list(db["exact"].values()):
+            z.setdefault(e[0], set()).add(e[2])
+        db["zones"] = z
+    return db["zones"]
+
+
+# Countries that span several CQ zones, which cty.dat doesn't always split by prefix (VE7 is zone 3, VK6 zone 29).
+MULTI_ZONE = {"United States", "Canada", "European Russia", "Asiatic Russia", "Australia", "China", "Brazil",
+              "Argentina", "Chile", "Kazakhstan", "Antarctica", "Indonesia"}
+
+
+def zone_mismatches(q):
+    """Calls worked at least twice, always with the same received zone, that their country never uses in the country
+    file: usually special or new calls the file doesn't list (or no longer lists), so the country, and with it a
+    multiplier, may be wrong. Most QSOs first: [(call, received zone, country)]."""
+    if "zone" not in q or not len(q):
+        return []
+    ez = entity_zones()
+    out = []
+    for call, g in q[q.zone.notna()].groupby("call"):
+        zs = set(int(z) for z in g.zone)
+        e = entity(call) if call else None
+        if len(g) < 2 or len(zs) != 1 or e is None or e[1] in MULTI_ZONE:
+            continue
+        z = zs.pop()
+        if z not in ez.get(e[0], {e[2]}):
+            out.append((len(g), call, z, e[1]))
+    return [(c, z, n) for _, c, z, n in sorted(out, key=lambda x: (-x[0], x[1]))]
 
 
 def entity(call):
@@ -176,6 +215,9 @@ def summary(call, q, rules, start, end, header=None):
         if "run_qsos" in s:
             s.update(run_mults=int(ok[ok.run.astype(bool)].new_mults.sum()),
                      sp_mults=int(ok[~ok.run.astype(bool)].new_mults.sum()))
+        zm = zone_mismatches(ok)
+        s["zone_mismatch"] = "; ".join(f"{c} (zone {z}, looked up as {n})" for c, z, n in zm[:6])
+        s["zone_mismatch_calls"] = len(zm)
         claimed = (header or {}).get("CLAIMED-SCORE", "").replace(",", "").strip()
         if claimed.isdigit():
             s["claimed"] = int(claimed)
@@ -221,9 +263,87 @@ def activity(call, q, start, step="10min"):
     return g
 
 
+def held_runs(q):
+    """Held run frequencies: stretches of run QSOs on one band within RUN_KHZ of the stretch's first QSO, each no more
+    than HELD_GAP_MIN minutes after the one before, with at least HELD_MIN_QSOS QSOs. [dict(band, khz, start, end,
+    qsos)]."""
+    out = []
+    r = q[(~q.dupe) & q.run.astype("boolean").fillna(False).astype(bool)]
+    for b, x in r.groupby("band"):
+        cur = None
+        for t, k in zip(x.time, x.khz):
+            if cur and abs(k - cur["khz"]) <= RUN_KHZ and t - cur["end"] <= pd.Timedelta(minutes=HELD_GAP_MIN):
+                cur["end"], cur["qsos"] = t, cur["qsos"] + 1
+                continue
+            if cur:
+                out.append(cur)
+            cur = dict(band=b, khz=float(k), start=t, end=t, qsos=1)
+        if cur:
+            out.append(cur)
+    return [h for h in out if h["qsos"] >= HELD_MIN_QSOS]
+
+
+def run_bands(call, q, start, end):
+    """How many run frequencies the station held at once, minute by minute (held_runs). Returns (rows, spans): rows
+    per number of bands held (1, 2, 3, ...) with hours, QSOs logged in those minutes and the rate; spans: stretches of
+    at least MULTI_SPAN_MIN minutes with three or more held, with each band's frequency, QSOs and new multipliers."""
+    if not len(q) or not q.run.notna().all():
+        return [], []
+    mins = pd.date_range(start, end, freq="1min", inclusive="left")
+    bands = sorted(set(q.band))
+    held = pd.DataFrame(False, index=mins, columns=bands)
+    runs = held_runs(q)
+    for h in runs:
+        held.loc[h["start"].floor("1min"):h["end"].floor("1min"), h["band"]] = True
+    n = held.sum(axis=1)
+    ok = q[~q.dupe]
+    qn = n.reindex(ok.time.dt.floor("1min")).fillna(0).to_numpy()
+    rows = []
+    for k in range(1, int(n.max()) + 1 if len(n) else 1):
+        m = int((n == k).sum())
+        if m:
+            nq = int((qn == k).sum())
+            rows.append(dict(call=call, bands_held=k, hours=round(m / 60, 2), qsos=nq,
+                             qsos_per_hour=round(nq / (m / 60), 1)))
+    spans = []
+    three = n[n >= 3]
+    if len(three):
+        block = (three.index.to_series().diff() != pd.Timedelta(minutes=1)).cumsum()
+        for _, g in three.groupby(block):
+            a, b = g.index[0], g.index[-1] + pd.Timedelta(minutes=1)
+            if (b - a) < pd.Timedelta(minutes=MULTI_SPAN_MIN):
+                continue
+            x = ok[(ok.time >= a) & (ok.time < b)]
+            on = [h for h in runs if h["start"] < b and h["end"] >= a]
+            per = []
+            for band in sorted({h["band"] for h in on}, key=lambda z: -x[x.band == z].shape[0]):
+                k = [h["khz"] for h in on if h["band"] == band][0]
+                y = x[x.band == band]
+                per.append(dict(band=band, khz=k, qsos=len(y), new_mults=int(y.new_mults.sum())))
+            spans.append(dict(call=call, start=a, end=b, minutes=int((b - a) / pd.Timedelta(minutes=1)),
+                              qsos=len(x), new_mults=int(x.new_mults.sum()),
+                              bands="; ".join(f"{p['band']} {p['khz']:.0f} kHz: {p['qsos']} QSOs, {p['new_mults']} "
+                                              f"new mults" for p in per)))
+    return rows, spans
+
+
+def busiest_minute(q, a, b):
+    """The minute in [a, b) with the most QSOs on three or more bands: (time, [bands in log order]) or None."""
+    x = q[(~q.dupe) & (q.time >= a) & (q.time < b)]
+    if not len(x):
+        return None
+    g = x.groupby("time")
+    nb = g.band.nunique()
+    nb = nb[nb >= 3]
+    if not len(nb):
+        return None
+    t = g.size()[nb.index].idxmax()
+    return t, list(x[x.time == t].band)
+
+
 def analyze(stations, contest, start, end):
     """stations: {call: {"log": DataFrame, "log_header": dict or None}}. Returns tables (or {} without logs)."""
-    S, B, R, A, Q = [], [], [], [], []
+    S, B, R, A, Q, H, M = [], [], [], [], [], [], []
     for call, s in stations.items():
         log = s.get("log")
         if log is None or not len(log) or "call" not in log:
@@ -236,6 +356,11 @@ def analyze(stations, contest, start, end):
         if rules:
             R.append(race(call, q, start, end))
         A.append(activity(call, q, start))
+        h, m = run_bands(call, q, start, end)
+        H += h
+        M += m
+        if "tx" in q:
+            S[-1]["tx_values"] = int(q.tx.dropna().nunique())
         cols = ["station", "time", "band", "khz", "call", "country", "continent", "dupe", "run", "pts", "new_mults"]
         Q.append(q.assign(station=call)[cols + [c for c in ("new_zone", "new_country", "new_qth") if c in q]])
     if not S:
@@ -244,6 +369,9 @@ def analyze(stations, contest, start, end):
          "log_activity": pd.concat(A, ignore_index=True), "log_qsos": pd.concat(Q, ignore_index=True)}
     if R:
         T["log_race"] = pd.concat(R, ignore_index=True)
+    if H:
+        T["log_run_bands"] = pd.DataFrame(H)
+    T["log_multi_runs"] = pd.DataFrame(M, columns=["call", "start", "end", "minutes", "qsos", "new_mults", "bands"])
     return T
 
 

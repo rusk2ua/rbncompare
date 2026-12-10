@@ -85,10 +85,13 @@ def request_extension(user, ev):
 
 
 def list_contests(user, ev):
-    """Contests with at least one day of RBN data (the form offers only those); the calendar goes back to 2009, so
-    sending all of it would be hundreds of entries."""
+    """Contests with at least one day of RBN data, and SSB contests (compared from logs only); the calendar goes back
+    to 2009, so sending all of it would be hundreds of entries."""
     have = contests.available_days()
-    return {"contests": [contests.public(c, have) for c in contests.load() if have & set(contests.days(c))],
+    now = dt.datetime.now(dt.UTC)
+    return {"contests": [contests.public(c, have) for c in contests.load()
+                         if have & set(contests.days(c))
+                         or (c["mode"] in contests.LOGS_ONLY_MODES and c["start_dt"] <= now)],
             "days": sorted(have)}
 
 
@@ -216,14 +219,20 @@ def new_job(user, ev):
     except KeyError:
         raise HttpError(400, "unknown contest")
     pub = contests.public(c)
-    if not pub["analyzed"]:
-        raise HttpError(400, f"{c['name']} is an SSB contest; the RBN only spots CW and RTTY")
-    if pub["missing_days"]:
+    logs_only = pub["logs_only"]
+    if not pub["analyzed"] and not logs_only:
+        raise HttpError(400, f"{c['name']} can't be compared: the RBN only spots CW and RTTY")
+    if pub["missing_days"] and not logs_only:
         raise HttpError(400, "RBN data missing for " + ", ".join(pub["missing_days"]) + "; upload those days first")
     st = b.get("stations") or []
     if not 1 <= len(st) <= MAX_STATIONS:
         raise HttpError(400, f"enter 1 to {MAX_STATIONS} stations")
     stations = [_station(s, c, user["sub"]) for s in st]
+    if logs_only:
+        missing = [s["call"] for s in stations if not s.get("cabrillo")]
+        if missing:
+            raise HttpError(400, f"{c['name']} is compared from the logs alone (the RBN doesn't spot SSB): upload a "
+                                 f"Cabrillo log for {', '.join(missing)}")
     calls = [s["call"] for s in stations]
     if len(set(calls)) != len(calls):
         raise HttpError(400, "each call sign once, please")
@@ -231,7 +240,7 @@ def new_job(user, ev):
     import analysis
     want = b.get("regions")
     regions = list(analysis.REGIONS) if want is None else [r for r in analysis.REGIONS if r in want]
-    if not regions:
+    if not regions and not logs_only:
         raise HttpError(400, "choose at least one skimmer region")
     if not fmts:
         raise HttpError(400, "choose at least one output")
@@ -244,7 +253,7 @@ def new_job(user, ev):
     now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
     job = {"pk": f"USER#{user['sub']}", "sk": f"JOB#{now.isoformat()}Z#{jid}", "id": jid, "status": "queued",
            "contest": c["id"], "contest_name": c["name"], "stations": stations, "formats": fmts,
-           "regions": regions,
+           "regions": [] if logs_only else regions, "logs_only": logs_only,
            "created": now.isoformat() + "Z", "expires": int(time.time()) + RETENTION_DAYS * 86400}
     db.put(json.loads(json.dumps(job), parse_float=Decimal))   # DynamoDB stores numbers as Decimal
     payload = {"action": "analyze", "user": user["sub"], "sk": job["sk"]}

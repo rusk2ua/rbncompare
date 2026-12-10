@@ -413,3 +413,33 @@ def test_two_logs_score_race_and_takeaways(tmp_path):
     assert "search and pounce gave" in text and "N2IC made" in text
     out = outputs.build(r, ["pdf", "html", "xlsx"], tmp_path, "t")
     assert "The score race" in out["html"].read_text() or "score_race" in out["html"].read_text()
+
+
+def test_three_logs_all_compared_with_the_reference(tmp_path):
+    """Every scored log is compared with the reference, not just the first two (2025 CQ WW CW report compared ND3T
+    with W1KM only, though K5GN outscored W1KM); the web page draws the three log figures interactively, with the
+    PNG kept as the fallback."""
+    import charts
+    import outputs
+    import report
+    a = _st("N2IC", "soab", 34.4, -106.1)
+    a["log"] = _synth_log("N2IC", 2)
+    b = _st("K1DG", "sosb", 43.7, -71.6, band="15m")
+    b["log"] = _synth_log("K1DG", 3)
+    c = _st("K3LR", "mm", 41.3, -80.4)
+    c["log"] = _synth_log("K3LR", 4)
+    r = _run([a, b, c])
+    T = r["tables"]
+    assert charts.log_ref(T) == ("N2IC", ["K1DG", "K3LR"])
+    figs = charts.all_charts(T, r["meta"])
+    assert {"score_race", "score_gap", "log_activity"} <= set(figs)
+    blocks = report.build(T, r["meta"], figs)
+    tables = str([x for x in blocks if x[0] == "table"])
+    assert "Score vs N2IC" in tables and "K1DG" in tables and "K3LR" in tables
+    text = _text(r)
+    assert "Rescored, the finishing order was" in text and "Against the reference, N2IC" in text
+    out = outputs.build(r, ["html"], tmp_path, "t")
+    page = out["html"].read_text()
+    for kind in ("race", "gap", "activity"):
+        assert f"data-kind='{kind}'" in page
+    assert "id='loglive-data'" in page and "class='lgstatic'" in page

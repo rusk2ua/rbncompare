@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.10 (every log compared; bands running at once; interactive log figures)
+
+- SSB contests can now be compared from the logs alone. The RBN doesn't spot SSB, so these contests were refused; they are now listed under "SSB: compared from the logs only", need a Cabrillo log for every station, and get a log comparison: rescored scores and the race, where each difference came from, running and search and pounce, bands running at once, the interactive log figures and each station's takeaways. Nothing on signal, reach or CQ time. Checked on the 2025 CQ WW SSB logs of K1LZ, N2IC, W9RE and K5TR.
+- Wording: hours off are gaps of 60 minutes or more, "the length CQ WW uses for an off time in its Classic overlay; single operators have no time limit" (rules V.B.1 and V.A.1). It was called CQ WW's off-time rule, which applies only to the Classic overlay.
+- Search and pounce: when a station found fewer multipliers by search and pounce but more overall, the report says it found them running, and names all such stations in one sentence.
+- "What the logs show" compares every scored log with the reference (the first station entered with a scored log), not just the first two. A new table gives each log's score, QSOs, QSO points and multipliers against the reference, and how much of the leader's lead came from QSO points and from multipliers. The race, the score gap, signal against QSOs, search and pounce, the takeaways and the short version cover every station. Reported on a 2025 CQ WW CW comparison of four stations that compared only the first two, though the third outscored the second.
+- Bands running at once (new): hours with one, two, and three or more run frequencies held at the same time, with the QSO rate in those minutes. A station that held three gets a detailed account: the stretches and bands, its busiest minute in log order, what each band did (a slow band held for multipliers, or an earlier run kept going while new bands opened), whether the log can show how many radios were used, and, for CQ WW, the single-operator rule (one transmitted signal at any time, rules V.A, checked 2026-12-10). The activity figure shades those stretches. On the 2025 CQ WW CW logs this found ND3T running 160, 80 and 40 m together on Saturday night and 20, 15 and 10 m on Sunday, 3.5 hours in all.
+- The three log figures are interactive in the web page, like the maps: hover for the score, QSOs, multipliers and points at any time, a band's breakdown by multiplier type and continent, or a 10-minute cell's QSOs, new multipliers and other bands; buttons switch the measure or zoom to a day or six hours. The PDF and pages without scripts keep the static pictures.
+- Rescoring flags calls whose received zone doesn't fit the country the file gives them (worked at least twice, always with the same zone). These are usually special calls the country file no longer lists. In the 2025 CQ WW SSB logs, TO4K and TO2M sent zone 8 but look up as France in the 2026 file, which costs multipliers the checkers credited.
+- Wording: stations less than 1,000 km apart have "mostly similar" propagation, which still depends on the direction and the band (was "much the same").
+- New tables in Excel and CSV: `log_run_bands`, `log_multi_runs`.
+
 ## 2026.12.09 (what the logs show)
 
 - Section 4's log subsection, now "What the logs show", goes much further when logs are supplied:

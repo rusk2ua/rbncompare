@@ -122,10 +122,114 @@ def test_call_validation(call, ok):
         api.CALL_RE.match(call) and 3 <= len(call) <= 15)
 
 
-def test_job_rejects_ssb():
-    r = api.handle(ev("POST", "/api/jobs", body={"contest": "cqww-ssb-2026", "stations": [{"call": "K2XYZ"}],
-                                                 "formats": ["pdf"]}))
-    assert r["statusCode"] == 400 and "SSB" in r["body"]
+def test_ssb_job_needs_a_log_for_every_station():
+    """SSB contests are compared from the logs alone (the RBN doesn't spot SSB): a station without a log is refused,
+    whatever RBN data is on file."""
+    r = api.handle(ev("POST", "/api/jobs", body={"contest": "cqww-ssb-2026", "formats": ["pdf"], "stations": [
+        {"call": "K2XYZ", "category": {"type": "soab"}, "position": {"kind": "none"}}]}))
+    assert r["statusCode"] == 400 and "Cabrillo log for K2XYZ" in r["body"] and "SSB" in r["body"]
+
+
+def test_ssb_contests_are_listed_as_logs_only():
+    import contests
+    pub = contests.public(contests.get("cqww-ssb-2025"))
+    assert pub["logs_only"] and not pub["analyzed"] and not pub["ready"]
+    assert not contests.public(contests.get("cqww-cw-2025"))["logs_only"]
+    b = json.loads(api.handle(ev("GET", "/api/contests"))["body"])
+    assert any(c["id"] == "cqww-ssb-2025" and c["logs_only"] for c in b["contests"])
+
+
+SSB_POOL = [("DL{}AA", 14), ("G{}AB", 14), ("F{}AC", 14), ("I{}AD", 15), ("JA{}AE", 25), ("PY{}AF", 11),
+            ("VK{}AG", 30), ("ZS{}AH", 38), ("EA{}AI", 14), ("OH{}AJ", 15), ("W{}AK", 5), ("VE{}AL", 4)]
+
+
+def _ssb_log(call, zone, every, start_h=0, hours=40, sp_every=7):
+    """A made-up CQ WW SSB 2025 log: running on a fixed frequency every `every` minutes, rotating 20/15/40 m by hour,
+    with a search-and-pounce QSO (new frequency) every `sp_every` QSOs."""
+    import datetime as dtm
+    lines = ["START-OF-LOG: 3.0", "CONTEST: CQ-WW-SSB", f"CALLSIGN: {call}", "CATEGORY-OPERATOR: SINGLE-OP",
+             "CATEGORY-BAND: ALL", "CATEGORY-POWER: HIGH", "CATEGORY-MODE: SSB"]
+    t0 = dtm.datetime(2025, 10, 25, start_h)
+    base = {"20m": 14250, "15m": 21300, "40m": 7150}
+    bands = list(base)
+    for i in range(int(hours * 60 / every)):
+        t = t0 + dtm.timedelta(minutes=i * every)
+        b = bands[(t.hour // 4) % 3]
+        f = base[b] + (3 + i % 40 if i % sp_every == 0 else 0)
+        pre, z = SSB_POOL[i % len(SSB_POOL)]
+        lines.append(f"QSO: {f} PH {t:%Y-%m-%d %H%M} {call:<13} 59 {zone:02d}     {pre.format(i // len(SSB_POOL) % 10)}"
+                     f"{chr(65 + i // 120 % 26)}  59 {z:02d}")
+    return "\n".join(lines + ["END-OF-LOG:"]) + "\n"
+
+
+def _ssb_stations():
+    import cabrillo
+    out = []
+    for call, zone, every in (("K2XYZ", 5, 2), ("N2XYZ", 5, 3)):
+        lg = cabrillo.parse(_ssb_log(call, zone, every))
+        out.append({"call": call, "category": lg["category"], "lat": None, "lon": None, "position": "",
+                    "log": lg["qsos"], "log_header": lg["header"]})
+    return out
+
+
+def test_logs_only_report_from_ssb_logs(tmp_path):
+    """An SSB comparison is built from the logs: rescored, raced and compared, with only the log figures and nothing
+    that needs the RBN."""
+    import charts
+    import contests
+    import logsonly
+    import outputs
+    import report
+    r = logsonly.run(contests.get("cqww-ssb-2025"), _ssb_stations())
+    T, meta = r["tables"], r["meta"]
+    assert meta["logs_only"] and meta["calls"] == ["K2XYZ", "N2XYZ"] and meta["reference"] == "K2XYZ"
+    assert set(T["log_summary"].score.notna()) == {True}
+    figs = charts.all_charts(T, meta)
+    assert set(figs) <= set(charts.LOG_CHARTS) and "score_race" in figs
+    blocks = report.build(T, meta, figs)
+    heads = [b[1] for b in blocks if b[0] == "h2"]
+    assert heads[:4] == ["Short version", "1. Stations", "2. What the logs show", "3. What each station can take away"]
+    text = json.dumps([b[1:] for b in blocks], default=str)
+    assert "spot SSB" in text and "K2XYZ finished 99,000 points (61.8%) ahead of N2XYZ" in text
+    assert "CQ WW rules: 3 points for a QSO with another continent" in text
+    assert "skimmer" not in text.lower() and "dB" not in text
+    out = outputs.build(r, ["html", "pdf", "xlsx", "csv", "png"], tmp_path, "t")
+    assert all(p.exists() and p.stat().st_size for p in out.values())
+    page = out["html"].read_text()
+    assert "Log comparison" in page and "Cabrillo logs" in page and "data-kind='race'" in page
+    import zipfile
+    readme = zipfile.ZipFile(out["csv"]).read("README.txt").decode()
+    assert "Cabrillo logs" in readme and "Reverse Beacon" not in readme
+
+
+def test_logs_only_job_runs_without_the_rbn(monkeypatch):
+    """Through the API and worker: an SSB job with a log for each station runs without reading any RBN data, and its
+    summary and usage record say logs only."""
+    import rbndata
+    import usage
+    for f in ("spots", "floors", "conditions", "skimmers", "geomag", "variants"):
+        monkeypatch.setattr(rbndata, f, lambda *a, **k: (_ for _ in ()).throw(AssertionError("RBN read")))
+    recs = []
+    monkeypatch.setattr(usage, "save", lambda kind, rec: recs.append((kind, rec)))
+    sub = "logs-only-user"
+    stations = []
+    for call, every in (("K2XYZ", 2), ("N2XYZ", 3)):
+        r = api.handle(ev("POST", "/api/uploads/cabrillo", body={"filename": f"{call}.log", "size": 1000}, sub=sub))
+        up = json.loads(r["body"])
+        storage.put_bytes(f"users/{sub}/cabrillo/{up['id']}.log", _ssb_log(call, 5, every).encode())
+        stations.append({"call": call, "category": {"type": "soab"}, "position": {"kind": "none"},
+                         "cabrillo": up["id"]})
+    r = api.handle(ev("POST", "/api/jobs", sub=sub, body={"contest": "cqww-ssb-2025", "stations": stations,
+                                                          "formats": ["pdf", "html"]}))
+    assert r["statusCode"] == 200, r["body"]
+    jid = json.loads(r["body"])["id"]
+    job = json.loads(api.handle(ev("GET", "/api/jobs/{id}", params={"id": jid}, sub=sub))["body"])
+    assert job["status"] == "done", job
+    assert job["summary"]["logs_only"] and job["summary"]["logs"] == ["K2XYZ", "N2XYZ"] and job["summary"]["qsos"]
+    assert {"pdf", "html"} <= set(job["downloads"])
+    rec = dict(recs)["analysis"]
+    assert rec["logsOnly"] and rec["logs"] == 2 and rec["qsos"] == 2000 and "spots" not in rec
+    api.handle(ev("DELETE", "/api/jobs/{id}", params={"id": jid}, sub=sub))
 
 
 def test_position_precedence_grid_then_section_then_state():
@@ -529,3 +633,33 @@ def test_log_reading_counts_time_on_any_band_once():
     s = report.log_reading("K2XYZ", g, tt)
     assert "in 45.0 hours with QSOs on at least one band" in s and "spotted calling CQ in 41.7 hours" in s
     assert "In 35.0 of those hours it made QSOs on two bands" in s and "(80.0 hours)" in s
+
+
+def test_three_bands_running_at_once():
+    """Three run frequencies held at once (ND3T, 2025 CQ WW CW, Sunday 1202Z-1326Z on 10, 15 and 20m) are measured
+    apart from 2BSIQ, and the busiest minute keeps the log's order of bands."""
+    import pandas as pd
+    import logstats
+    lines = []
+    for m in range(30):
+        for k, (f, b) in enumerate([(28001, "F"), (21000, "G"), (14009, "I")]):
+            lines.append(f"QSO: {f} CW 2026-11-28 12{m:02d} K2XYZ 599 05 D{b}{m}{chr(65 + k)}X 599 14")
+    head = b"START-OF-LOG: 3.0\nCALLSIGN: K2XYZ\n"
+    log = cabrillo.parse(head + "\n".join(lines).encode() + b"\nEND-OF-LOG:\n")
+    a, b = pd.Timestamp("2026-11-28"), pd.Timestamp("2026-11-30")
+    q, _ = logstats.enrich(log["qsos"], "K2XYZ", {"id": "cqww-cw-2026"}, a, b)
+    rows, spans = logstats.run_bands("K2XYZ", q, a, b)
+    three = [r for r in rows if r["bands_held"] == 3][0]
+    assert three["hours"] == 0.5 and three["qsos"] == 90
+    assert len(spans) == 1 and spans[0]["minutes"] == 30 and spans[0]["qsos"] == 90
+    t, seq = logstats.busiest_minute(q, a, b)
+    assert seq == ["10m", "15m", "20m"]
+
+
+def test_zone_that_does_not_fit_the_country_is_flagged():
+    """A call worked twice with a zone its country never uses is flagged (TO4K sent zone 8 in 2025 CQ WW SSB; the
+    2026 country file no longer lists it, so it looks up as France, zone 14). One-off zones are not flagged."""
+    lines = [f"QSO: {f} CW 2026-11-28 0{i}00 K2XYZ 599 05 TO4K 599 08" for i, f in enumerate([14025, 21025])]
+    lines += ["QSO: 14030 CW 2026-11-28 0300 K2XYZ 599 05 DL1ABC 599 08"]
+    s = _score(lines, "cqww-cw-2026")
+    assert s["zone_mismatch_calls"] == 1 and s["zone_mismatch"].startswith("TO4K (zone 8, looked up as France")

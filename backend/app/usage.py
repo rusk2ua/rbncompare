@@ -75,7 +75,11 @@ def analysis_record(user, job, result=None, seconds=None, error=None):
            "seconds": seconds, "status": "error" if error else "ok"}
     if error:
         rec["error"] = error
-    if result:
+    if result and result["meta"].get("logs_only"):
+        meta, ls = result["meta"], result["tables"].get("log_summary")
+        rec.update(mode=meta["mode"], year=meta["start"][:4], logsOnly=True, logs=len(meta["calls"]),
+                   qsos=int(ls.qsos.sum()) if ls is not None else 0)
+    elif result:
         T, meta = result["tables"], result["meta"]
         k = T["spots_kept"]
         rec.update(mode=meta["mode"], year=meta["start"][:4], spots=int(len(k)), heard=len(meta["heard"]),

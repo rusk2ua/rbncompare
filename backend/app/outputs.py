@@ -9,6 +9,7 @@ import zipfile
 import pandas as pd
 
 import charts
+import logcharts
 import maps
 import narrative
 import report
@@ -80,6 +81,16 @@ def build_csv(T, meta, path):
 def _readme_text(T, meta):
     lines = [meta["contest"], f"{meta['start']} to {meta['end']} UTC", "Stations: " + ", ".join(meta["calls"]),
              f"Reference: {meta['reference']}", ""]
+    if meta.get("logs_only"):
+        lines += ["What this is: A comparison of the stations' Cabrillo logs in one contest (the RBN doesn't spot "
+                  "SSB, so there is no signal or reach data): rescored scores, running and search and pounce, bands "
+                  "running at once, off time.", "Method: see the report's appendix and the rbncompare methodology."]
+        import logsonly
+        lines += ["", "Findings:"] + [f"- {f}" for f in logsonly.findings(T, meta)]
+        lines += ["", "Caveats:"] + [f"- {c}" for c in logsonly.caveats(T, meta)]
+        lines += ["", f"Generated {dt.datetime.now(dt.UTC).replace(tzinfo=None):%Y-%m-%d %H:%M} UTC by {SITE}. "
+                      "Data: the stations' Cabrillo logs."]
+        return "\n".join(lines)
     lines += [f"{k}: {v}" for k, v in README]
     lines += ["", "Findings:"] + [f"- {f}" for f in narrative.findings(T, meta)]
     lines += ["", "Caveats:"] + [f"- {c}" for c in narrative.caveats(T, meta)]
@@ -152,10 +163,16 @@ def build_html(T, meta, figs, path):
     except Exception as ex:  # an interactive map failing falls back to the static picture
         print(f"interactive maps failed: {ex!r}")
         assets = None
+    try:
+        lassets = logcharts.page_assets(T, meta) if any(b[0] == "fig" and b[1] in logcharts.INTERACTIVE and
+                                                        b[1] in figs for b in blocks) else None
+    except Exception as ex:  # an interactive log chart failing falls back to the static picture
+        print(f"interactive log charts failed: {ex!r}")
+        lassets = None
     title = next((t for k, t in [(b[0], b[1]) for b in blocks] if k == "title"), meta["contest"])
     parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
              f"content='width=device-width,initial-scale=1'><title>{html.escape(title)}</title>"
-             f"<style>{CSS}{assets[0] if assets else ''}</style></head><body>"]
+             f"<style>{CSS}{assets[0] if assets else ''}{lassets[0] if lassets else ''}</style></head><body>"]
     fig_no = 0
     for b in blocks:
         k = b[0]
@@ -183,16 +200,21 @@ def build_html(T, meta, figs, path):
         elif k == "fig" and b[1] in figs and assets and b[1] in maps.INTERACTIVE:
             fig_no += 1
             parts.append(maps.widget(maps.INTERACTIVE[b[1]], fig_no, b[3] if len(b) > 3 else b[2], figs[b[1]][0]))
+        elif k == "fig" and b[1] in figs and lassets and b[1] in logcharts.INTERACTIVE:
+            fig_no += 1
+            parts.append(logcharts.widget(logcharts.INTERACTIVE[b[1]], fig_no, b[3] if len(b) > 3 else b[2],
+                                          figs[b[1]][0]))
         elif k == "fig" and b[1] in figs:
             fig_no += 1
             png = figs[b[1]][0]
             parts.append(f"<figure><img alt='{html.escape(b[2], quote=True)}' "
                          f"src='data:image/png;base64,{base64.b64encode(png).decode()}'>"
                          f"<figcaption>Figure {fig_no}. {b[2]}</figcaption></figure>")
-    parts.append(f"<footer>Generated {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC by {SITE}. Data: Reverse Beacon "
-                 "Network (reversebeacon.net); map land from Natural Earth. Every table is in the Excel and CSV "
-                 "downloads.</footer>" +
-                 (assets[1] if assets else "") + "</body></html>")
+    data = ("the stations' Cabrillo logs; countries from the Contest Country Files (AD1C)" if meta.get("logs_only")
+            else "Reverse Beacon Network (reversebeacon.net); map land from Natural Earth")
+    parts.append(f"<footer>Generated {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC by {SITE}. Data: {data}. Every "
+                 "table is in the Excel and CSV downloads.</footer>" +
+                 (assets[1] if assets else "") + (lassets[1] if lassets else "") + "</body></html>")
     pathlib.Path(path).write_text("".join(parts), encoding="utf-8")
 
 
@@ -257,7 +279,7 @@ def build_pdf(T, meta, figs, path):
 
     doc = SimpleDocTemplate(str(path), pagesize=letter, leftMargin=0.85 * inch, rightMargin=0.85 * inch,
                             topMargin=0.75 * inch, bottomMargin=0.8 * inch, author=SITE,
-                            title=f"{meta['contest']}: RBN comparison")
+                            title=f"{meta['contest']}: {'Log' if meta.get('logs_only') else 'RBN'} comparison")
     story, fig_no, pending = [], 0, []
 
     def emit(*flow):
@@ -337,6 +359,12 @@ def build(result, formats, outdir, basename, progress=None):
             build_html(T, meta, figs, p)
         elif f == "pdf":
             build_pdf(T, meta, figs, p)
+        elif f == "png" and meta.get("logs_only"):
+            fig = figs.get("score_race") or figs.get("log_activity") or \
+                ((charts.score_race(T, meta) or charts.log_activity(T, meta)),)
+            if not fig[0]:
+                continue
+            p.write_bytes(fig[0])
         elif f == "png":
             p.write_bytes(charts.infographic(T, meta, narrative.findings(T, meta)))
         out[f] = p

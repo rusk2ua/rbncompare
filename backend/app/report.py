@@ -133,8 +133,8 @@ def two_band_comparisons(ctx):
         if len(x) < 3:
             continue
         what = "2BSIQ" if cls[a] == "soab" else "two bands at once"
-        text = [f"{a} and {b} were {n(d)} km apart, so they had much the same propagation; both were on the air "
-                f"in {plural(len(x), 'hour')}."]
+        text = [f"{a} and {b} were {n(d)} km apart, so their propagation was mostly similar (though it still "
+                f"depends on the direction and the band); both were on the air in {plural(len(x), 'hour')}."]
         for p_, q in ((a, b), (b, a)):
             adv = x.index[(x[p_] == "two") & (x[q] == "one")]
             if len(adv) >= 2:
@@ -727,13 +727,16 @@ def score_table_blocks(T):
         note += (("for " if match else "For ") + "; ".join(
             f"{c} it is within {abs(100 * (cl.loc[c, 'score'] - cl.loc[c, 'claimed']) / cl.loc[c, 'claimed']):.1f}% of "
             f"the claimed score" for c in near) + " (logging programs differ a little on dupes and country lookups). ")
+    zm = [(c, s_) for c, s_ in cl.iterrows() if s_.get("zone_mismatch_calls", 0)]
+    if zm:
+        note += ("Calls whose received zone doesn't fit the country the file gives them may be special or new calls "
+                 "the file doesn't list, which would cost multipliers here that the log's own program counted: "
+                 + "; ".join(f"{c}: {s_.zone_mismatch}" for c, s_ in zm) + ". ")
     note += "Final results will differ after log checking removes busted and unconfirmed QSOs."
     return [("table", t[0], t[1], None), ("note", note)]
 
 
 def log_section(ctx, k, figs=None):
-    import logreport
-    import logstats
     figs = figs or {}
     T = ctx.T
     lv = T.get("log_vs_rbn")
@@ -747,40 +750,65 @@ def log_section(ctx, k, figs=None):
                  "running on a held frequency or by search and pounce. The RBN shows only when the station was heard "
                  "calling CQ, and how loud it was. Together they show how each station used its time, and what that "
                  "time was worth.")]
+    out += log_core(ctx, figs)
+    out += log_vs_rbn_blocks(ctx, lv)
+    return out
+
+
+def log_core(ctx, figs):
+    """What the logs show, from the logs alone: score, race, gap, signal against QSOs (with RBN data), running and
+    search and pounce, bands running at once. Used by section 4 and by the logs-only report."""
+    import logreport
+    import logstats
+    T = ctx.T
+    out = []
     st = score_table_blocks(T)
     if st:
         out += st
+    ro = logreport.ref_others(T)
+    vt = logreport.versus_table(T)
+    if vt:
+        out.append(("p", f"Each log against the reference, {e(ro[0])}:"))
+        out.append(("table", vt[0], vt[1], [0.8, 1.1, 1.3, 1.1, 1.3, 1.2, 2.2]))
+        out.append(("note", "What made the lead: the score is QSO points times multipliers, so the leader's ratio of "
+                            "scores is its ratio of QSO points times its ratio of multipliers. The percentages split "
+                            "the lead between the two (on a log scale)."))
     v = logreport.verdict(T)
     if v:
         out.append(("p", e(" ".join(v))))
     if "score_race" in figs:
+        many = ro and len(ro[1]) > 1
         out.append(("fig", "score_race", "The score race, from the logs. Top: each station's score through the "
                                          "weekend; bars below zero are off times (an hour or more with no QSO). "
-                                         "Below: the first station's lead in score, multipliers and QSO points; "
-                                         "the color shows who was ahead."))
+                                         + (f"Below: {ro[0]}'s lead over each other station in score, multipliers "
+                                            f"and QSO points (above zero: {ro[0]} ahead)." if many else
+                                            "Below: the first station's lead in score, multipliers and QSO points; "
+                                            "the color shows who was ahead.")))
     rt = logreport.race_text(T)
     if rt:
         out.append(("p", e(" ".join(rt))))
     if "score_gap" in figs:
         out.append(("fig", "score_gap", "Where the difference came from, band by band: extra multipliers by type, "
-                                        "and extra QSO points by the continent worked."))
+                                        "and extra QSO points by the continent worked." if not (ro and len(ro[1]) > 1)
+                     else f"Where the differences came from, band by band: {ro[0]}'s lead in multipliers and in "
+                          f"QSO points over each other station."))
     gt = logreport.gap_text(T, ctx.meta["bands"])
     if gt:
         out.append(("p", e(" ".join(gt))))
     rows, notes = logreport.signal_rows(T, ctx)
     if rows and len(rows) >= 2:
-        a, b = logreport.pair(T)
+        a = ro[0]
         out.append(("p", "Signal and QSOs, band by band. Section 5 measures who was louder; the logs show whether "
                          "that turned into QSOs. Europe is where most of the 3-point QSOs are for North American "
                          "stations:" if ctx.meta["contest_id"].startswith("cqww") else
                          "Signal and QSOs, band by band. Section 5 measures who was louder; the logs show whether "
                          "that turned into QSOs:"))
-        out.append(("table", ["Band", f"{b} vs {a} in Europe (dB)", f"{a} EU QSOs", f"{b} EU QSOs",
-                              f"{a} hours running", f"{b} hours running"], rows, [0.6, 1.3, 0.9, 0.9, 1, 1]))
-        out.append(("note", "dB from the matched model at European skimmers (positive: the second station louder). "
+        out.append(("table", ["Band", "Station", f"vs {a} in Europe (dB)", "European QSOs", "Hours running"], rows,
+                     [0.6, 0.9, 1.3, 1.1, 1.1]))
+        out.append(("note", f"dB from the matched model at European skimmers (positive: louder than {a}). "
                             "Hours running count 10-minute slots with a QSO made on a held frequency; with two "
                             "radios, hours on two bands both count."))
-        for *_, text in notes:
+        for text in logreport.group_notes(notes):
             out.append(("p", e(text)))
     if "log_activity" in figs:
         out.append(("fig", "log_activity", "Each station's weekend from its log: QSOs per 10 minutes on each band. "
@@ -792,12 +820,31 @@ def log_section(ctx, k, figs=None):
         out.append(("table", rtab[0], rtab[1], None))
         out.append(("note", f"A QSO counts as running when the log's frequency is within {logstats.RUN_KHZ} kHz of the "
                             f"QSO before or after it on that band (within {logstats.RUN_GAP_MIN} minutes): a held "
-                            f"frequency. Hours off are gaps of {logstats.OFF_MIN} minutes or more with no QSO (CQ "
-                            "WW's off-time rule), including before the first QSO and after the last. Mults count "
+                            f"frequency. Hours off are gaps of {logstats.OFF_MIN} minutes or more with no QSO (the "
+                            "length CQ WW uses for an off time in its Classic overlay; single operators have no time "
+                            "limit), including before the first QSO and after the last. Mults count "
                             "each new multiplier once, where it was first worked."))
     sp = logreport.sp_text(T)
     if sp:
         out.append(("p", e(" ".join(sp))))
+    mt = logreport.multi_table(T)
+    if mt and any(logreport.multi_hours(T, c, 2) >= 1 for c in logreport.summaries(T).index):
+        out.append(("p", "<b>Bands running at once.</b> With two radios a single operator can run two bands, "
+                         "alternating CQs and listening on one band while transmitting on the other (2BSIQ). The log "
+                         "shows it as two held run frequencies at the same time:"))
+        out.append(("table", mt[0], mt[1], None))
+        out.append(("note", f"A run frequency is held from one run QSO on it to the next when they are no more than "
+                            f"{logstats.HELD_GAP_MIN} minutes apart (at least {logstats.HELD_MIN_QSOS} QSOs). "
+                            "Minutes are counted once, by how many frequencies were held; QSOs per hour are the "
+                            "QSOs logged in those minutes."))
+        for t in logreport.multi_text(T, ctx.meta.get("contest_id", "")):
+            out.append(("p", e(t)))
+    return out
+
+
+def log_vs_rbn_blocks(ctx, lv):
+    T = ctx.T
+    out = []
     order = {c: i for i, c in enumerate(ctx.meta["calls"])}
     bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
     lv = lv.assign(_c=lv.call.map(order), _b=lv.band.map(bo)).sort_values(["_c", "_b"])
@@ -1117,7 +1164,8 @@ def appendices(ctx):
         "minutes. An hour is on the air with spots in at least 6 of its 5-minute bins; it is a two-band hour when at "
         "least half of those bins had spots on two or more bands, and a one-band hour when at most one did. Two-band "
         "hours are expected of single-op all-band entries (2BSIQ) and of M/2 and M/M, and are compared only between "
-        f"entries of the same kind less than {NEAR_KM:,} km apart, where propagation is much the same.",
+        f"entries of the same kind less than {NEAR_KM:,} km apart, where propagation is mostly similar (it still "
+        "depends on the direction and the band).",
         "<b>Power.</b> Each station is taken to run its category's limit: 1,500 W for high power, 100 W for low "
         "power and 5 W for QRP (the CQ, ARRL and NAQP limits). Single ops may be any of the three; multi-op entries "
         "are high power unless the contest has a low-power (or QRP) category for that kind of multi, such as CQ WW "
@@ -1152,6 +1200,9 @@ SITE = "rbncompare.microwavedx.com"
 
 
 def build(T, meta, figs):
+    if meta.get("logs_only"):
+        import logsonly
+        return logsonly.build(T, meta, figs)
     ctx = Ctx(T, meta)
     if not ctx.calls:
         return header(ctx) + [("p", "None of the stations was spotted by the RBN in the contest window.")]
@@ -1164,4 +1215,5 @@ def build(T, meta, figs):
 
 
 def footer_text(meta):
-    return f"{meta['contest']} · RBN comparison: {', '.join(meta['calls'])}"
+    kind = "Log comparison" if meta.get("logs_only") else "RBN comparison"
+    return f"{meta['contest']} · {kind}: {', '.join(meta['calls'])}"

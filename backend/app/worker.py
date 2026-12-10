@@ -73,8 +73,9 @@ def analyze(event):
     db.update(pk, sk, status="running", started=dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat() + "Z",
               stage="Starting", step=0, steps=steps)
     try:
-        progress("Reading the RBN spots")
         c = contests.get(job["contest"])
+        logs_only = bool(job.get("logs_only"))
+        progress("Reading the logs" if logs_only else "Reading the RBN spots")
         stations = []
         for s in job["stations"]:
             log, head = None, None
@@ -85,12 +86,17 @@ def analyze(event):
                              "lon": _f(s.get("lon")), "position": s.get("position_label", ""), "log": log,
                              "log_header": head})
         calls = [s["call"] for s in stations]
-        gm, gsrc = rbndata.geomag(c)
-        data = (rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c), rbndata.skimmers(c), gm,
-                rbndata.variants(c, calls))
-        progress("Comparing the stations")
-        result = analysis.run(c, stations, *data, regions=job.get("regions"))
-        result["meta"]["geomag_source"] = gsrc
+        if logs_only:
+            import logsonly
+            progress("Comparing the logs")
+            result = logsonly.run(c, stations)
+        else:
+            gm, gsrc = rbndata.geomag(c)
+            data = (rbndata.spots(c, calls), rbndata.floors(c), rbndata.conditions(c), rbndata.skimmers(c), gm,
+                    rbndata.variants(c, calls))
+            progress("Comparing the stations")
+            result = analysis.run(c, stations, *data, regions=job.get("regions"))
+            result["meta"]["geomag_source"] = gsrc
         base = f"{c['id']}_{'-'.join(x.replace('/', '-') for x in calls)}"
         with tempfile.TemporaryDirectory() as tmp:
             files = outputs.build(result, fmts, tmp, base, progress)
@@ -110,6 +116,10 @@ def analyze(event):
         m = result["meta"]
         summary = {"heard": m["heard"], "not_heard": m["not_heard"], "spots_kept": m["spots_kept"],
                    "seconds": round(time.time() - started, 1)}
+        if logs_only:
+            ls = result["tables"].get("log_summary")
+            summary = {"logs_only": True, "logs": m["calls"], "no_log": m["not_heard"],
+                       "qsos": int(ls.qsos.sum()) if ls is not None else 0, "seconds": summary["seconds"]}
         try:
             usage.save("analysis", usage.analysis_record(user, job, result, summary["seconds"]))
         except Exception as e:
