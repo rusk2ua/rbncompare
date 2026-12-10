@@ -372,6 +372,7 @@ def analyze(stations, contest, start, end):
         S.append(summary(call, q, rules, start, end, s.get("log_header")))
         S[-1]["cty_release"] = label
         w = CTY_CHOICE["want"]
+        S[-1]["cty_stale"] = bool(CTY_CHOICE["exact"] and CTY_CHOICE["stale"])
         S[-1]["cty_wanted"] = "" if CTY_CHOICE["exact"] else (
             f"CTY-{w[0]} ({pd.Timestamp(w[1]):%-d %B %Y})" if w else f"the last release before {pd.Timestamp(start):%-d %B %Y}")
         B += by_band(call, q, rules)

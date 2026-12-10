@@ -744,3 +744,15 @@ def test_country_file_upload_through_the_api(tmp_path, monkeypatch):
     assert r["statusCode"] == 400
     monkeypatch.undo()
     ctyfiles.on_file(refresh=True)
+
+
+def test_old_country_file_asks_for_a_later_one(monkeypatch):
+    """A release on file but over 30 days before the contest is used, but the form and report say a later one was
+    probably in force (the site only knows the releases it has seen)."""
+    import ctyfiles
+    monkeypatch.setattr(ctyfiles, "on_file", lambda refresh=False: {3534: "2025-10-16", 3541: "2025-12-31",
+                                                                     3639: "2026-11-30"})
+    st = ctyfiles.status(contests.get("arrldx-cw-2026"))
+    assert st["exact"] and st["use"] == 3541 and st["stale"] and st["archive"].endswith("/2026/")
+    st = ctyfiles.status(contests.get("cqww-ssb-2025"))
+    assert st["exact"] and not st["stale"]

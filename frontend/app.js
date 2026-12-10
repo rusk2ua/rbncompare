@@ -185,9 +185,15 @@ function showCty(c) {
   $('#cty-status').textContent = '';
   if (!k) return;
   const link = el('a', {href: k.archive, target: '_blank', rel: 'noopener', text: k.archive.replace('https://www.', '').replace(/\/$/, '')});
-  if (k.exact) {
+  if (k.exact && !k.stale) {
     info.replaceChildren(`Logs are rescored with ${ctyName(k.use, k.use_date)}, the country file in force for this contest.`);
     $('#cty-file').parentElement.hidden = true;
+    return;
+  }
+  if (k.exact) {
+    info.replaceChildren(`Logs are rescored with ${ctyName(k.use, k.use_date)}, the latest country file this site has from before the contest. It's well before ${k.start}, so a later release was probably in force: if `,
+      link, ` lists one released before ${k.start} (or up to a week after), download the zip and upload it here; it is checked and kept for everyone.`);
+    $('#cty-file').parentElement.hidden = false;
     return;
   }
   $('#cty-file').parentElement.hidden = false;

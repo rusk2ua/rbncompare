@@ -62,6 +62,7 @@ def _day(t):
 
 
 GRACE_DAYS = 7   # a release this soon after the start is as good as the one in force (it has the contest's calls)
+STALE_DAYS = 30  # a release this long before the start may not be the one in force: KNOWN is incomplete
 
 
 def in_force(start, releases=None):
@@ -80,7 +81,8 @@ def choose(start):
     have = on_file()
     use = in_force(start, have) or min(have.items(),
                                        key=lambda x: (abs((dt.date.fromisoformat(x[1]) - d).days), x[1]))
-    return {"want": want, "use": use, "exact": bool(want and use[0] == want[0]), "year": d.year}
+    return {"want": want, "use": use, "exact": bool(want and use[0] == want[0]), "year": d.year,
+            "stale": bool(want and (d - dt.date.fromisoformat(want[1])).days > STALE_DAYS)}
 
 
 def status(contest):
@@ -92,7 +94,7 @@ def status(contest):
     return {"exact": c["exact"], "want": w[0] if w else None, "want_date": w[1] if w else None,
             "use": c["use"][0], "use_date": c["use"][1],
             "archive": ARCHIVE.format(year=c["year"]), "start": str(_day(contest["start_dt"])),
-            "stale": bool(w and (_day(contest["start_dt"]) - dt.date.fromisoformat(w[1])).days > 30)}
+            "stale": c["stale"]}
 
 
 def text(number):

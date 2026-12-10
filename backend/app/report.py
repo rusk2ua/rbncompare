@@ -721,6 +721,9 @@ def cty_gap(T):
     ls = T.get("log_summary")
     w = ls.cty_wanted.iloc[0] if ls is not None and "cty_wanted" in ls and len(ls) else ""
     if not w:
+        if ls is not None and "cty_stale" in ls and len(ls) and bool(ls.cty_stale.iloc[0]):
+            return (", the latest release on file before the contest (a later one may have been in force; it can "
+                    "be uploaded on the site)")
         return ", the release in force for the contest"
     return f", the nearest on file (the release in force, {w}, can be uploaded on the site)"
 
