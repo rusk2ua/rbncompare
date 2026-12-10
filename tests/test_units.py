@@ -515,3 +515,17 @@ def test_admins_have_no_daily_limits():
     with pytest.raises(db.QuotaExceeded):
         for _ in range(db.LIMITS["rbn"] + 1):
             db.take("u-not-admin", "rbn")
+
+
+def test_log_reading_counts_time_on_any_band_once():
+    """A two-radio station's overlapping minutes are counted once (2025 CQ WW CW report: ND3T's bands summed to 90.2
+    hours of a 48-hour contest)."""
+    import pandas as pd
+
+    import report
+    g = pd.DataFrame({"band": ["40m", "20m"], "qsos": [900, 900], "log_active_min": [2400, 2400],
+                      "rbn_spotted_min": [2100, 2100]})
+    tt = pd.Series({"log_any_min": 2700, "log_two_band_min": 2100, "log_band_sum_min": 4800, "rbn_any_min": 2500})
+    s = report.log_reading("K2XYZ", g, tt)
+    assert "in 45.0 hours with QSOs on at least one band" in s and "spotted calling CQ in 41.7 hours" in s
+    assert "In 35.0 of those hours it made QSOs on two bands" in s and "(80.0 hours)" in s

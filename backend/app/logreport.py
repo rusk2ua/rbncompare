@@ -121,10 +121,12 @@ def race_text(T):
         out.append(f"{final} led all the way.")
     S = summaries(T)
     sa, sb = S.loc[a], S.loc[b]
-    out.append(f"Off the air (an hour or more with no QSO): {a} {sa.off_hours:.1f} hours"
+    def off(x):
+        return "none" if x.off_hours == 0 else f"{x.off_hours:.1f} hours"
+    out.append(f"Off the air (an hour or more with no QSO): {a} {off(sa)}"
                + (f", the longest {sa.longest_off_hours:.1f} hours from {when(sa.longest_off_from)}"
                   if sa.longest_off_hours >= 1.5 else "")
-               + f"; {b} {sb.off_hours:.1f} hours"
+               + f"; {b} {off(sb)}"
                + (f", the longest {sb.longest_off_hours:.1f} hours from {when(sb.longest_off_from)}"
                   if sb.longest_off_hours >= 1.5 else "")
                + f". On the air, {a} averaged {sa.qsos_per_on_hour:.0f} QSOs an hour and {b} "

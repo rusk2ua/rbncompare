@@ -464,7 +464,7 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
     T["geomagnetic"] = geomag
 
     # ---------- 9. logs ----------
-    lrows = []
+    lrows, trows = [], []
     for c in CALLS:
         log = st[c].get("log")
         if log is None:
@@ -476,8 +476,17 @@ def run(contest, stations, spots, floors, cond, skimmers, geomag, variants=None,
         for b in bands:
             lrows.append(dict(call=c, band=b, qsos=int(q.get(b, 0)), log_active_min=int(lmin.get(b, 0)),
                               rbn_spotted_min=int(spotted.get(b, 0))))
+        # Time on any band: each 5-minute slot once, however many bands had QSOs (or spots) in it. Adding the bands
+        # up would count a two-radio station's overlapping minutes twice and can pass the contest's length.
+        lb5 = lw[lw.band.isin(bands)].assign(b5=lw.time.dt.floor("5min")).groupby("b5").band.nunique()
+        sb5 = t[(t.call == c) & t.band.isin(bands)].groupby("bin5").band.nunique()
+        trows.append(dict(call=c, qsos=int(lw.band.isin(bands).sum()), log_any_min=5 * len(lb5),
+                          log_two_band_min=5 * int((lb5 >= 2).sum()), log_band_sum_min=int(lmin.sum()),
+                          rbn_any_min=5 * len(sb5), rbn_two_band_min=5 * int((sb5 >= 2).sum()),
+                          rbn_band_sum_min=int(spotted.sum())))
     if lrows:
         T["log_vs_rbn"] = pd.DataFrame(lrows)
+        T["log_vs_rbn_time"] = pd.DataFrame(trows)
         T["log_qsos_hourly"] = pd.concat([
             st[c]["log"].assign(call=c, hour=lambda d: d.time.dt.floor("h")).groupby(["call", "band", "hour"])
             .size().rename("qsos").reset_index() for c in CALLS if st[c].get("log") is not None])

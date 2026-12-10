@@ -677,17 +677,26 @@ def cq_section(ctx, figs):
 LOG_MIN_MINUTES, LOG_RUN_SHARE, LOG_SP_SHARE = 30, 0.8, 0.4
 
 
-def log_reading(c, g):
-    """One sentence on a station's log against its spots, band by band."""
+def log_reading(c, g, tt=None):
+    """One sentence on a station's log against its spots, band by band. tt: the station's log_vs_rbn_time row (time
+    on any band); without it the band totals are used, which double-count minutes with QSOs on two bands."""
     run, sp, mixed = [], [], []
     for r in g.itertuples():
         if r.log_active_min < LOG_MIN_MINUTES:
             continue
         x = r.rbn_spotted_min / r.log_active_min
         (run if x >= LOG_RUN_SHARE else sp if x <= LOG_SP_SHARE else mixed).append(r.band)
-    lm, rm = int(g.log_active_min.sum()), int(g.rbn_spotted_min.sum())
-    text = (f"{c} logged {n(g.qsos.sum())} QSOs in {lm / 60:.1f} hours with QSOs (5-minute slots) and was spotted "
-            f"calling CQ in {rm / 60:.1f} hours.")
+    if tt is not None:
+        text = (f"{c} logged {n(g.qsos.sum())} QSOs in {tt.log_any_min / 60:.1f} hours with QSOs on at least one "
+                f"band (5-minute slots) and was spotted calling CQ in {tt.rbn_any_min / 60:.1f} hours.")
+        if tt.log_two_band_min >= 60:
+            text += (f" In {tt.log_two_band_min / 60:.1f} of those hours it made QSOs on two bands in the same 5 "
+                     f"minutes (two radios), so the band rows in the table add up to more "
+                     f"({tt.log_band_sum_min / 60:.1f} hours).")
+    else:
+        lm, rm = int(g.log_active_min.sum()), int(g.rbn_spotted_min.sum())
+        text = (f"{c} logged {n(g.qsos.sum())} QSOs in {lm / 60:.1f} hours with QSOs (5-minute slots) and was "
+                f"spotted calling CQ in {rm / 60:.1f} hours.")
     if run:
         text += (f" On {joinand(run)} the spotted time is close to the logged time, so the QSOs there were mostly "
                  f"made running.")
@@ -809,9 +818,13 @@ def log_section(ctx, k, figs=None):
     out.append(("note", "Minutes are 5-minute slots with at least one QSO (log) or one spot (RBN) on that band. A "
                         "station with a log has its spots checked against it: a spot is kept only within 10 minutes "
                         "of a logged QSO on that band, so long stretches of unanswered CQs aren't counted. Spotted "
-                        "time can still exceed logged time when CQs between QSOs fill slots with no QSO in them."))
+                        "time can still exceed logged time when CQs between QSOs fill slots with no QSO in them. "
+                        "A station with two radios can have QSOs on two bands in the same slot, so the bands can add "
+                        "up to more than the contest's length; the totals below count each slot once."))
+    tt = T.get("log_vs_rbn_time")
+    tt = tt.set_index("call") if tt is not None and len(tt) else None
     for c, g in lv.groupby("call", sort=False):
-        out.append(("p", e(log_reading(c, g))))
+        out.append(("p", e(log_reading(c, g, tt.loc[c] if tt is not None and c in tt.index else None))))
     return out
 
 

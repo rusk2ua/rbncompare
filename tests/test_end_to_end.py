@@ -383,6 +383,8 @@ def _synth_log(call, step):
 def test_two_logs_score_race_and_takeaways(tmp_path):
     """Two logs that can be scored: section 4 rescores them, races them, explains the gap with figures, compares
     signal with QSOs, and the takeaways and short version use them."""
+    import pandas as pd
+
     import charts
     import outputs
     import report
@@ -396,6 +398,10 @@ def test_two_logs_score_race_and_takeaways(tmp_path):
     assert s.loc["N2IC", "score"] == s.loc["N2IC", "points"] * s.loc["N2IC", "mults"] > 0
     assert s.loc["N2IC", "sp_qsos"] >= 40 and s.loc["N2IC", "run_share"] > 0.8
     assert {"log_race", "log_bands", "log_activity", "log_qsos"} <= set(T)
+    hours = (pd.Timestamp(r["meta"]["end"]) - pd.Timestamp(r["meta"]["start"])).total_seconds() / 3600
+    lt = T["log_vs_rbn_time"]
+    assert (lt.log_any_min <= hours * 60).all() and (lt.rbn_any_min <= hours * 60).all()
+    assert (s.on_hours + s.off_hours <= hours + 0.1).all()
     figs = charts.all_charts(T, r["meta"])
     assert {"score_race", "score_gap", "log_activity"} <= set(figs)
     blocks = report.build(T, r["meta"], figs)

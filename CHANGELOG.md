@@ -13,6 +13,7 @@
 - New tables in Excel and CSV: `log_summary`, `log_bands`, `log_race`, `log_activity`, `log_qsos`.
 - The Cabrillo reader keeps the worked call, both exchanges and the transmitter number.
 - Admins have no daily limits (uploads and comparisons are still counted); the page says so.
+- Fix: a station's logged and spotted hours in section 4 count each 5-minute slot once across bands. Adding the bands up double-counted two-radio stations' overlapping minutes and could pass 48 hours (reported on a 2025 CQ WW CW comparison). The sentence now says how many hours had QSOs on two bands at once. Zero off time reads "none".
 
 ## 2026.12.08 (contest history back to 2009)
 
