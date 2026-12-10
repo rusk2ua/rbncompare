@@ -72,7 +72,7 @@ def decided_by(sw, sl):
 
 
 def ranking(T):
-    """'Rescored, the finishing order was A 1, B 2 and C 3.' for three or more scored logs."""
+    """'Scored from the logs: A 1, B 2 and C 3.' for three or more scored logs."""
     S = summaries(T)
     if S is None or "score" not in S:
         return None
@@ -80,7 +80,7 @@ def ranking(T):
     if len(s) < 3:
         return None
     r = _fmt()
-    return "Rescored, the finishing order was " + r.joinand([f"{c} {r.n(x)}" for c, x in s.score.items()]) + "."
+    return "Scored from the logs: " + r.joinand([f"{c} {r.n(x)}" for c, x in s.score.items()]) + "."
 
 
 def pair_verdict(T, a, b, full=True):
@@ -90,8 +90,8 @@ def pair_verdict(T, a, b, full=True):
     w, l_ = (a, b) if sa.score >= sb.score else (b, a)
     sw, sl = S.loc[w], S.loc[l_]
     r = _fmt()
-    out = [f"{w} finished {r.n(sw.score - sl.score)} points ({pct(sw.score, sl.score):.1f}%) ahead of {l_}"
-           + (f", {r.n(sw.score)} to {r.n(sl.score)} as rescored here." if full else ".")]
+    out = [f"{w} scored {r.n(sw.score - sl.score)} points ({pct(sw.score, sl.score):.1f}%) more than {l_} in the logs"
+           + (f", {r.n(sw.score)} to {r.n(sl.score)}." if full else ".")]
     lp, lm = np.log(sw.points / sl.points), np.log(sw.mults / sl.mults)
     dq, dp, dm = int(sw.qsos - sl.qsos), int(sw.points - sl.points), int(sw.mults - sl.mults)
 
@@ -515,13 +515,12 @@ def score_table(T):
     for c, s in S.iterrows():
         if pd.isna(s.score):
             continue
-        cl = s.get("claimed")
         rows.append([f"<b>{r.e(c)}</b>", r.n(s.qsos), r.n(s.dupes), r.n(s.points)] +
                     [r.n(s[f"mult_{m}"]) for m in mt] +
-                    [r.n(s.mults), r.n(s.score), r.n(cl) if pd.notna(cl) else "–"])
+                    [r.n(s.mults), r.n(s.score)])
     head = (["Station", "QSOs", "Dupes", "QSO points"] + [logstats.MULT_LABEL[m][0].upper() + logstats.MULT_LABEL[m][1:]
                                                           for m in mt] +
-            ["Multipliers", "Score (rescored)", "Claimed"])
+            ["Multipliers", "Score"])
     return head, rows
 
 
@@ -567,7 +566,7 @@ def short_bullet(T):
         if three:
             text += " " + "; ".join(f"{c} held three run frequencies at once for {h:.1f} hours" for c, h in three) + \
                     ", beyond 2BSIQ."
-    return f"<b>From the logs.</b> {r.e(text)}"
+    return f"<b>From the logs.</b> {r.e(text.replace('Scored from the logs: ', 'Scores: ', 1))}"
 
 
 def takeaways(T, ctx, c):

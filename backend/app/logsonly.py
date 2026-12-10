@@ -99,10 +99,9 @@ def build(T, meta, figs):
     for x in st.itertuples():
         s = S.loc[x.call] if x.call in S.index else None
         rows.append([f"<b>{e(x.call)}</b>", e(x.category), e(str(x.power).capitalize()), e(x.position or "–"),
-                     n(s.qsos) if s is not None else "–",
-                     n(s.claimed) if s is not None and pd.notna(s.get("claimed")) else "–"])
+                     n(s.qsos) if s is not None else "–"])
     out += [("h2", "1. Stations"),
-            ("table", ["Station", "Category", "Power", "Location", "QSOs", "Claimed score"], rows, None)]
+            ("table", ["Station", "Category", "Power", "Location", "QSOs"], rows, None)]
     if len(meta["calls"]) > 1:
         out.append(("note", e(f"{meta['reference']} is the reference: every other log is compared with it.")))
     # The logs
@@ -128,16 +127,13 @@ def build(T, meta, figs):
 def caveats(T, meta):
     import logreport
     items = [why(meta) + " Signal strength, reach and CQ time aren't measured.",
-             "Rescored logs are not results: log checking removes busted calls, uncopied exchanges and unique calls, "
-             "so final scores are lower."]
+             "Scores here are computed from the logs for context. The sponsor's published results are final."]
     if logreport.summaries(T) is not None and "score" not in logreport.summaries(T):
         items.append(f"Scoring for {meta['contest']} isn't coded yet, so the logs are compared on QSOs, time and "
                      "bands, not on score.")
     items += [f"Running is read from the logged frequency (within {logstats.RUN_KHZ} kHz of the QSO before or "
               "after on the band). "
-              "Logs that record only the band edge can't be read this way.",
-              "The country file is the bundled release dated nearest the contest, which may still miss a special "
-              "call (flagged in the score note)."]
+              "Logs that record only the band edge can't be read this way."]
     return items
 
 
@@ -146,7 +142,7 @@ def method(T, meta):
     import report as r
     return [
         rescoring_text(meta),
-        f"<b>Countries and zones.</b> {r.e(r.cty_label(T))} (AD1C, www.country-files.com), the bundled release dated nearest the contest. The zone is the one in "
+        f"<b>Countries and zones.</b> {r.e(r.cty_label(T) + r.cty_gap(T))} (AD1C, www.country-files.com). The zone is the one in "
         "the received exchange.",
         f"<b>Running.</b> A QSO is running when its frequency is within {ls.RUN_KHZ} kHz of the QSO before or after "
         f"it on the same band, within {ls.RUN_GAP_MIN} minutes. A run frequency is held from one run QSO to the next "
@@ -164,7 +160,7 @@ def rescoring_text(meta):
         return f"<b>Scoring.</b> Not coded for {meta['contest']} yet: the logs are compared on QSOs, time and bands."
     p = rules["pts"]
     na = (f" ({p['na']} between different countries in North America)" if p["na"] != p["same_cont"] else "")
-    return (f"<b>Rescoring.</b> {rules['name']} rules: {p['cont']} points for a QSO with another continent, "
+    return (f"<b>Scoring.</b> {rules['name']} rules: {p['cont']} points for a QSO with another continent, "
             f"{p['same_cont']} with another country on the same continent{na}, {p['same']} within the same country. "
             f"Multipliers: {', '.join(ls.MULT_LABEL[m] for m in rules['mults'])}, each once per band. Dupes (the "
             "same call on the same band) score nothing.")

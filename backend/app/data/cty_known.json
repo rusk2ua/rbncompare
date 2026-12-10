@@ -1,0 +1,9 @@
+{
+  "about": "Contest Country Files releases and their dates (AD1C, www.country-files.com), so the form can name the release a contest needs. Dates are from the release files or the year's archive page (www.country-files.com/YYYY/). Uploaded releases add themselves.",
+  "releases": {
+    "3534": "2025-10-16",
+    "3537": "2025-11-25",
+    "3541": "2025-12-31",
+    "3639": "2026-11-30"
+  }
+}

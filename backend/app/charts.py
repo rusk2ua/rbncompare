@@ -385,7 +385,7 @@ def all_charts(T, meta):
                                  "Positive means the loudest station was louder."),
         ("eu_opening", eu_opening, "The headline band to Europe. Top: distinct European skimmers per hour. "
                                    "Bottom: as a share of all European skimmers reporting on that band that hour."),
-        ("score_race", score_race, "From the logs, rescored by this tool: the score through the weekend, and "
+        ("score_race", score_race, "From the logs: the score through the weekend, and "
                                    "the reference's lead over each other log in score, multipliers and QSO points."),
         ("score_gap", score_gap, "From the logs: by band, the reference's lead in multipliers and QSO points "
                                  "over each other log."),

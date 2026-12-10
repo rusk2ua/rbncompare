@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rbncompare: contest signals from the Reverse Beacon Network</title>
-<meta name="description" content="Compare up to five stations in a CW or RTTY contest using Reverse Beacon Network data.">
+<title>rbncompare: compare and analyze contest results using RBN data and contest logs</title>
+<meta name="description" content="Compare up to five stations in a contest using Reverse Beacon Network data and their Cabrillo logs.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 <script src="config.js"></script>
@@ -23,10 +23,12 @@
 
 <main>
   <section class="intro">
-    <h1>Compare contest signals from the Reverse Beacon Network</h1>
-    <p>Pick a CW or RTTY contest, enter up to five calls, and get a report on how the RBN's skimmers heard each
-      station: signal strength at the same skimmers, reach by region and distance, and when each station was calling
-      CQ. Add Cabrillo logs if you have them.</p>
+    <h1>Compare and Analyze Contest Results using RBN Data and Contest Logs</h1>
+    <p class="subtitle">Logs are optional for CW and RTTY contests and required for SSB contests (the RBN doesn't
+      spot SSB). When you include them, they greatly enhance the analysis: rescored scores, the race through the
+      weekend, where each difference came from, running against search and pounce, and bands run at once.</p>
+    <p>Pick a contest, enter up to five calls, and get a report on how the RBN's skimmers heard each station: signal
+      strength at the same skimmers, reach by region and distance, and when each station was calling CQ.</p>
   </section>
 
   <section id="signin" class="card" hidden>
@@ -62,6 +64,11 @@
       <label for="contest">Contest (with RBN data on file, or SSB from logs only)</label>
       <select id="contest"></select>
       <p class="hint" id="contest-info"></p>
+      <div id="cty-box" hidden>
+        <p class="hint" id="cty-info"></p>
+        <label class="hint">Upload the country-file zip: <input type="file" id="cty-file" accept=".zip"></label>
+        <span id="cty-status" class="status"></span>
+      </div>
 
       <details id="upload-box">
         <summary>Upload RBN data for another contest</summary>

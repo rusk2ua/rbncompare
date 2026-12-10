@@ -89,9 +89,15 @@ def list_contests(user, ev):
     to 2009, so sending all of it would be hundreds of entries."""
     have = contests.available_days()
     now = dt.datetime.now(dt.UTC)
-    return {"contests": [contests.public(c, have) for c in contests.load()
-                         if have & set(contests.days(c))
-                         or (c["mode"] in contests.LOGS_ONLY_MODES and c["start_dt"] <= now)],
+    import ctyfiles
+    import logstats
+    out = [contests.public(c, have) for c in contests.load()
+           if have & set(contests.days(c)) or (c["mode"] in contests.LOGS_ONLY_MODES and c["start_dt"] <= now)]
+    ctyfiles.on_file(refresh=True)
+    for c in out:   # the country file each rescored contest wants, and whether it's on file
+        if logstats.rules_for(c["id"]):
+            c["cty"] = ctyfiles.status(contests.get(c["id"]))
+    return {"contests": out,
             "days": sorted(have)}
 
 
@@ -152,6 +158,41 @@ def new_cabrillo_upload(user, ev):
     uid = uuid.uuid4().hex
     key = f"users/{user['sub']}/cabrillo/{uid}.log"
     return {"id": uid, "post": storage.presign_post(key, MAX_CAB_BYTES, "text/plain")}
+
+
+def new_cty_upload(user, ev):
+    """A country-file release zip from country-files.com: uploaded to cty/incoming/, then read by POST /api/cty/{id}."""
+    import ctyfiles
+    b = body(ev)
+    size = int(b.get("size") or 0)
+    if not 0 < size <= ctyfiles.MAX_ZIP or not str(b.get("filename", "")).lower().endswith(".zip"):
+        raise HttpError(400, "upload the release zip (cty-NNNN.zip, about 1.4 MB) from country-files.com")
+    try:
+        db.take(user["sub"], "cab", unlimited=user["admin"])
+    except db.QuotaExceeded:
+        raise HttpError(429, f"daily limit reached ({db.LIMITS['cab']} log and country-file uploads per day)")
+    uid = uuid.uuid4().hex
+    return {"id": uid, "post": storage.presign_post(f"cty/incoming/{user['sub']}/{uid}.zip", ctyfiles.MAX_ZIP,
+                                                    "application/zip")}
+
+
+def cty_ingest(user, ev):
+    """Read an uploaded release zip, keep its cty.dat for everyone, and return the release."""
+    import ctyfiles
+    uid = ev["pathParameters"]["id"]
+    if not ID_RE.match(uid):
+        raise HttpError(404, "no such upload")
+    key = f"cty/incoming/{user['sub']}/{uid}.zip"
+    if not storage.exists(key):
+        raise HttpError(404, "file not uploaded yet")
+    try:
+        r = ctyfiles.store(storage.get_bytes(key))
+    except ctyfiles.CtyError as e:
+        raise HttpError(400, f"can't use this file: {e}")
+    finally:
+        storage.delete(key)
+    usage.save("cty", {"user": usage.user_id(user["sub"]), "release": r["number"], "new": r["new"]})
+    return r
 
 
 def cabrillo_summary(user, ev):
@@ -326,6 +367,8 @@ ROUTES = {
     ("GET", "/api/uploads/{id}"): upload_status,
     ("POST", "/api/uploads/cabrillo"): new_cabrillo_upload,
     ("GET", "/api/cabrillo/{id}"): cabrillo_summary,
+    ("POST", "/api/uploads/cty"): new_cty_upload,
+    ("POST", "/api/cty/{id}"): cty_ingest,
     ("POST", "/api/jobs"): new_job,
     ("GET", "/api/jobs"): list_jobs,
     ("GET", "/api/jobs/{id}"): get_job,

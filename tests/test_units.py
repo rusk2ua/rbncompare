@@ -190,9 +190,12 @@ def test_logs_only_report_from_ssb_logs(tmp_path):
     heads = [b[1] for b in blocks if b[0] == "h2"]
     assert heads[:4] == ["Short version", "1. Stations", "2. What the logs show", "3. What each station can take away"]
     text = json.dumps([b[1:] for b in blocks], default=str)
-    assert "spot SSB" in text and "K2XYZ finished 99,000 points (61.8%) ahead of N2XYZ" in text
+    assert "spot SSB" in text and "K2XYZ scored 99,000 points (61.8%) more than N2XYZ in the logs" in text
     assert "CQ WW rules: 3 points for a QSO with another continent" in text
     assert "skimmer" not in text.lower() and "dB" not in text
+    # Scores are context, not a challenge to the published results: one short note, no rescoring discussion.
+    assert not any(w in text.lower() for w in ("rescor", "claimed", "log checking", "finishing order"))
+    assert "published results, which are final" in text
     out = outputs.build(r, ["html", "pdf", "xlsx", "csv", "png"], tmp_path, "t")
     assert all(p.exists() and p.stat().st_size for p in out.values())
     page = out["html"].read_text()
@@ -665,14 +668,79 @@ def test_zone_that_does_not_fit_the_country_is_flagged():
     assert s["zone_mismatch_calls"] == 1 and s["zone_mismatch"].startswith("TO4K (zone 8, looked up as France")
 
 
-def test_country_file_is_the_release_nearest_the_contest():
-    """2025 CQ WW SSB special calls (TO4K, TO2M: zone 8) are in CTY-3534 but were dropped by later releases, which
-    look them up as France and cost multipliers the checkers credited."""
+def test_country_file_is_the_release_in_force():
+    """2025 CQ WW SSB special calls (TO4K, TO2M: zone 8) are in CTY-3534, the release in force, but were dropped by
+    later releases, which look them up as France. A release a few days after the start counts (3639 for CW 2026);
+    when the release in force isn't on file (3537 for CW 2025) the nearest on file is used and flagged."""
+    import ctyfiles
     import logstats
-    assert logstats.release_for(contests.get("cqww-ssb-2025")["start_dt"])[0] == 3534
-    assert logstats.release_for(contests.get("cqww-cw-2025")["start_dt"])[0] == 3534
-    assert logstats.release_for(contests.get("cqww-cw-2026")["start_dt"])[0] == 3639
+    ch = ctyfiles.choose(contests.get("cqww-ssb-2025")["start_dt"])
+    assert ch["want"][0] == ch["use"][0] == 3534 and ch["exact"]
+    ch = ctyfiles.choose(contests.get("cqww-cw-2026")["start_dt"])
+    assert ch["use"][0] == 3639 and ch["exact"]
+    ch = ctyfiles.choose(contests.get("cqww-cw-2025")["start_dt"])
+    assert ch["want"][0] == 3537 and ch["use"][0] == 3534 and not ch["exact"]
+    st = ctyfiles.status(contests.get("cqww-cw-2025"))
+    assert st["want"] == 3537 and st["archive"] == "https://www.country-files.com/2025/" and not st["exact"]
+    assert ctyfiles.choose(contests.get("cqww-cw-2015")["start_dt"])["want"] is None
     assert "3534 (16 October 2025)" in logstats.use_cty(contests.get("cqww-ssb-2025")["start_dt"])
     assert logstats.entity("TO4K")[1] != "France" and logstats.entity("TO4K")[2] == 8
     logstats.use_cty(contests.get("cqww-cw-2026")["start_dt"])
     assert logstats.entity("TO4K")[1] == "France"
+
+
+def _cty_zip(number=3999, date="2026-12-01", ver=None, entities=400):
+    import io
+    import zipfile
+    d = dt.date.fromisoformat(date)
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("copyright.txt", f"The Contest Country Files #{number} were released on {d:%-d %B %Y}.\n")
+        body = "Canada: 05: 09: NA: 44.35: 78.75: 5.0: VE:\n    VE,=VER{}" .format(ver or f"{d:%Y%m%d}") + ";\n"
+        body += "".join(f"Place{i}: 14: 27: EU: 46.00: -2.00: -1.0: X{i}:\n    X{i};\n" for i in range(entities))
+        z.writestr("cty.dat", body)
+    return b.getvalue()
+
+
+def test_country_file_upload_is_read_and_checked(tmp_path, monkeypatch):
+    import ctyfiles
+    monkeypatch.setattr(storage, "LOCAL_ROOT", tmp_path)
+    ctyfiles.on_file(refresh=True)
+    assert ctyfiles.read_zip(_cty_zip())[:2] == (3999, "2026-12-01")
+    for bad, msg in ((b"not a zip", "not a zip"), (_cty_zip(ver="20200101"), "doesn't match"),
+                     (_cty_zip(entities=5), "too few")):
+        with pytest.raises(ctyfiles.CtyError, match=msg):
+            ctyfiles.read_zip(bad)
+    r = ctyfiles.store(_cty_zip())
+    assert r == {"number": 3999, "date": "2026-12-01", "new": True}
+    assert 3999 in ctyfiles.on_file() and ctyfiles.text(3999).startswith("Canada")
+    assert ctyfiles.store(_cty_zip())["new"] is False
+    monkeypatch.undo()
+    ctyfiles.on_file(refresh=True)
+
+
+def test_country_file_upload_through_the_api(tmp_path, monkeypatch):
+    """The form names the release a rescored contest needs; an uploaded zip is checked, kept for everyone, and the
+    contest then uses it."""
+    import ctyfiles
+    monkeypatch.setattr(storage, "LOCAL_ROOT", tmp_path)
+    monkeypatch.setattr(ctyfiles, "known", lambda: {3534: "2025-10-16", 3537: "2025-11-25", 3639: "2026-11-30",
+                                                    **ctyfiles.on_file()})
+    ctyfiles.on_file(refresh=True)
+    b = json.loads(api.handle(ev("GET", "/api/contests"))["body"])
+    cw = next(c for c in b["contests"] if c["id"] == "cqww-ssb-2025")
+    assert cw["cty"]["exact"] and cw["cty"]["use"] == 3534
+    st = ctyfiles.status(contests.get("cqww-cw-2025"))
+    assert not st["exact"] and st["want"] == 3537
+    r = api.handle(ev("POST", "/api/uploads/cty", body={"filename": "cty-3537.zip", "size": 2000}, sub="cty-user"))
+    up = json.loads(r["body"])
+    storage.put_bytes(up["post"]["fields"]["key"], _cty_zip(3537, "2025-11-25"))
+    r = api.handle(ev("POST", "/api/cty/{id}", params={"id": up["id"]}, sub="cty-user"))
+    assert r["statusCode"] == 200 and json.loads(r["body"]) == {"number": 3537, "date": "2025-11-25", "new": True}
+    assert not storage.exists(up["post"]["fields"]["key"])
+    st = ctyfiles.status(contests.get("cqww-cw-2025"))
+    assert st["exact"] and st["use"] == 3537
+    r = api.handle(ev("POST", "/api/uploads/cty", body={"filename": "x.txt", "size": 20}, sub="cty-user"))
+    assert r["statusCode"] == 400
+    monkeypatch.undo()
+    ctyfiles.on_file(refresh=True)

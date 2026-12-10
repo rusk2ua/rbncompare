@@ -83,3 +83,5 @@ button:disabled { opacity: .55; cursor: default; }
 .invite-form label.wide { flex-basis: 100%; }
 .invite-form textarea { resize: vertical; }
 .invite-form .trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+.subtitle { font-size: 1.08em; font-weight: 500; margin-top: -4px; }

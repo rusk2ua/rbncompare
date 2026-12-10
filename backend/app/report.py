@@ -716,31 +716,24 @@ def cty_label(T):
     return logstats.CTY_RELEASE
 
 
+def cty_gap(T):
+    """', the release in force for the contest' or, when that wasn't on file, which one it was."""
+    ls = T.get("log_summary")
+    w = ls.cty_wanted.iloc[0] if ls is not None and "cty_wanted" in ls and len(ls) else ""
+    if not w:
+        return ", the release in force for the contest"
+    return f", the nearest on file (the release in force, {w}, can be uploaded on the site)"
+
+
 def score_table_blocks(T):
     import logreport
     import logstats
     t = logreport.score_table(T)
     if not t:
         return []
-    S = logreport.summaries(T)
-    cl = S.dropna(subset=["score"])
-    match = [c for c, s in cl.iterrows() if pd.notna(s.get("claimed")) and s.claimed == s.score]
-    near = [c for c, s in cl.iterrows() if pd.notna(s.get("claimed")) and s.claimed != s.score]
-    note = ("Rescored by this tool from the log, before any log checking: dupes score nothing; countries, continents "
-            f"and zones from the {cty_label(T)}, the release dated nearest the contest. ")
-    if match:
-        note += f"The rescored score matches the claimed score for {joinand(match)}"
-        note += (". " if not near else "; ")
-    if near:
-        note += (("for " if match else "For ") + "; ".join(
-            f"{c} it is within {abs(100 * (cl.loc[c, 'score'] - cl.loc[c, 'claimed']) / cl.loc[c, 'claimed']):.1f}% of "
-            f"the claimed score" for c in near) + " (logging programs differ a little on dupes and country lookups). ")
-    zm = [(c, s_) for c, s_ in cl.iterrows() if s_.get("zone_mismatch_calls", 0)]
-    if zm:
-        note += ("Calls whose received zone doesn't fit the country the file gives them may be special or new calls "
-                 "the file doesn't list, which would cost multipliers here that the log's own program counted: "
-                 + "; ".join(f"{c}: {s_.zone_mismatch}" for c, s_ in zm) + ". ")
-    note += "Final results will differ after log checking removes busted and unconfirmed QSOs."
+    note = ("For context, scores and multipliers are computed from the logs with the " + cty_label(T) + cty_gap(T)
+            + ", to show how each station got there. They can differ from the sponsor's published results, which "
+            "are final.")
     return [("table", t[0], t[1], None), ("note", note)]
 
 

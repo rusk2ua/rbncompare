@@ -299,6 +299,7 @@ Resources:
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/incoming/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/users/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/jobs/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/cty/*'
             - Effect: Allow
               Action: s3:GetObject
               Resource:
@@ -333,6 +334,8 @@ Resources:
         UploadStatus: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/uploads/{id}', Method: GET}}
         NewCabrillo: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/uploads/cabrillo, Method: POST}}
         Cabrillo: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/cabrillo/{id}', Method: GET}}
+        NewCty: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/uploads/cty, Method: POST}}
+        Cty: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/cty/{id}', Method: POST}}
         NewJob: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/jobs, Method: POST}}
         Jobs: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /api/jobs, Method: GET}}
         Job: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/api/jobs/{id}', Method: GET}}
@@ -402,6 +405,7 @@ Resources:
               Action: s3:GetObject
               Resource:
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/rbn/parquet/*'
+                - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/cty/releases/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/calendar/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/users/*'
                 - !Sub 'arn:${AWS::Partition}:s3:::${AWS::StackName}-data-${AWS::AccountId}/jobs/*'          # reads the outputs back to zip them together

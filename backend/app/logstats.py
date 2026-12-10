@@ -1,8 +1,8 @@
 """What a Cabrillo log adds to the RBN comparison: the score and where it came from, running against search and
 pounce, off time, and the race between two stations over the weekend.
 
-Countries, continents and CQ zones come from the Contest Country Files (cty.dat, the bundled release dated nearest the
-contest: CTY_RELEASES; www.country-files.com; MIT license, data/cty_LICENSE.txt). Scoring is coded for the contests in SCORING, from the
+Countries, continents and CQ zones come from the Contest Country Files (cty.dat, the release in force when the
+contest started: ctyfiles.py; www.country-files.com; MIT license, data/cty_LICENSE.txt). Scoring is coded for the contests in SCORING, from the
 sponsors' rules (checked 2026-12-09):
   CQ WW DX CW and SSB (cqww.com/rules.htm, IV): different continents 3 points; same continent, different countries
     1 point, but 2 points between different countries in North America; same country 0 points (still counts for
@@ -18,10 +18,7 @@ import numpy as np
 import pandas as pd
 
 DATA = pathlib.Path(__file__).parent / "data"
-# Bundled Contest Country Files releases (data/; www.country-files.com, MIT license). Each contest uses the release
-# dated nearest its start, so special calls active then (TO4K, TO2M in 2025 CQ WW SSB) are known. Add releases here.
-CTY_RELEASES = [(3534, "2025-10-16", "cty-3534.dat"), (3639, "2026-11-30", "cty.dat")]
-CTY_RELEASE = "Contest Country Files release 3639 (30 November 2026)"   # label of the release in use (see use_cty)
+CTY_RELEASE = "Contest Country Files release 3639 (30 November 2026)"   # the release in use (use_cty; ctyfiles.py)
 STATES = set("AL AZ AR CA CO CT DE FL GA ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR "
              "PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split())
 # CQ WW RTTY's 14 Canadian areas (rules IV.C.3); NL and PE are the USPS forms of NF and PEI.
@@ -44,22 +41,19 @@ MULT_LABEL = {"zone": "zones", "country": "countries", "qth": "W/VE QTHs"}
 CONTINENTS = ["EU", "NA", "AS", "SA", "AF", "OC"]
 _CTY = None
 _CTY_CACHE = {}
-_CTY_FILE = "cty.dat"
-
-
-def release_for(start):
-    """(number, date, file) of the bundled release dated nearest the contest start (ties: the earlier)."""
-    t = pd.Timestamp(start).tz_localize(None) if pd.Timestamp(start).tzinfo else pd.Timestamp(start)
-    return min(CTY_RELEASES, key=lambda r: (abs((pd.Timestamp(r[1]) - t).days), r[1]))
+_CTY_NUM = 3639
+CTY_CHOICE = None   # ctyfiles.choose() for the contest in use
 
 
 def use_cty(start):
-    """Switch lookups to the release for a contest starting at `start`; returns its label."""
-    global _CTY, _CTY_FILE, CTY_RELEASE
-    num, date, f = release_for(start)
-    if f != _CTY_FILE:
-        _CTY_FILE, _CTY = f, _CTY_CACHE.get(f)
-    CTY_RELEASE = f"Contest Country Files release {num} ({pd.Timestamp(date):%-d %B %Y})"
+    """Switch lookups to the release for a contest starting at `start` (ctyfiles.choose); returns its label."""
+    import ctyfiles
+    global _CTY, _CTY_NUM, CTY_RELEASE, CTY_CHOICE
+    CTY_CHOICE = ctyfiles.choose(start)
+    num, date = CTY_CHOICE["use"]
+    if num != _CTY_NUM:
+        _CTY_NUM, _CTY = num, _CTY_CACHE.get(num)
+    CTY_RELEASE = ctyfiles.label(num, date)
     return CTY_RELEASE
 
 
@@ -68,7 +62,8 @@ def cty():
     global _CTY
     if _CTY is None:
         pre, exact = {}, {}
-        for block in (DATA / _CTY_FILE).read_text(encoding="latin-1").split(";"):
+        import ctyfiles
+        for block in ctyfiles.text(_CTY_NUM).split(";"):
             f = [x.strip() for x in block.strip().split(":")]
             if len(f) < 9:
                 continue
@@ -80,7 +75,7 @@ def cty():
                 eq, p, ov = m.groups()
                 z, c = re.search(r"\((\d+)\)", ov), re.search(r"\{(\w+)\}", ov)
                 (exact if eq else pre)[p] = (prim, name, int(z.group(1)) if z else cq, c.group(1) if c else cont)
-        _CTY = _CTY_CACHE[_CTY_FILE] = {"pre": pre, "exact": exact}
+        _CTY = _CTY_CACHE[_CTY_NUM] = {"pre": pre, "exact": exact}
     return _CTY
 
 
@@ -376,6 +371,9 @@ def analyze(stations, contest, start, end):
             continue
         S.append(summary(call, q, rules, start, end, s.get("log_header")))
         S[-1]["cty_release"] = label
+        w = CTY_CHOICE["want"]
+        S[-1]["cty_wanted"] = "" if CTY_CHOICE["exact"] else (
+            f"CTY-{w[0]} ({pd.Timestamp(w[1]):%-d %B %Y})" if w else f"the last release before {pd.Timestamp(start):%-d %B %Y}")
         B += by_band(call, q, rules)
         if rules:
             R.append(race(call, q, start, end))

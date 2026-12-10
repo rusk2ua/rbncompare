@@ -172,7 +172,47 @@ function contestChanged() {
         `station location by ${where}` + (c.missing_days.length ? ` · RBN data still needed for ${c.missing_days.join(', ')}` : ''));
   }
   $('#regions-card').hidden = !!(c && c.logs_only);
+  showCty(c);
   $$('.station').forEach(updateStationFields);
+}
+
+/* Country file for rescoring logs (ctyfiles.py): the release in force for the contest, or ask for it. */
+const ctyName = (n, d) => `CTY-${n} (${new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'})})`;
+function showCty(c) {
+  const box = $('#cty-box'), info = $('#cty-info');
+  const k = c && c.cty;
+  box.hidden = !k;
+  $('#cty-status').textContent = '';
+  if (!k) return;
+  const link = el('a', {href: k.archive, target: '_blank', rel: 'noopener', text: k.archive.replace('https://www.', '').replace(/\/$/, '')});
+  if (k.exact) {
+    info.replaceChildren(`Logs are rescored with ${ctyName(k.use, k.use_date)}, the country file in force for this contest.`);
+    $('#cty-file').parentElement.hidden = true;
+    return;
+  }
+  $('#cty-file').parentElement.hidden = false;
+  const want = k.want ? `${ctyName(k.want, k.want_date)}, the country file in force for this contest` :
+    `the last country file released before ${k.start}`;
+  const later = k.want && k.stale ? ` That's the latest one before the contest that this site knows of; if the archive lists a later one released before ${k.start}, use that instead.` : '';
+  info.replaceChildren(`If you upload logs, rescoring works best with ${want}. Until someone uploads it, logs are rescored with ${ctyName(k.use, k.use_date)}, which may miss special calls of the time.${later} Download the zip from `,
+    link, ' (the release list for that year) and upload it here: it is checked and kept for everyone.');
+}
+
+async function uploadCty(file) {
+  const st = $('#cty-status');
+  st.className = 'status';
+  st.textContent = 'Uploading…';
+  try {
+    const up = await api('POST', '/api/uploads/cty', {filename: file.name, size: file.size});
+    await postToS3(up.post, file);
+    const r = await api('POST', `/api/cty/${up.id}`);
+    await loadContests($('#contest').value);
+    st.className = 'status ok';
+    st.textContent = `${ctyName(r.number, r.date)} ${r.new ? 'added' : 'was already on file'}.`;
+  } catch (e) {
+    st.className = 'status bad';
+    st.textContent = e.message;
+  }
 }
 
 async function loadContests(selectId) {
@@ -323,6 +363,9 @@ async function uploadCabrillo(node, file) {
     await postToS3(up.post, file);
     const s = await api('GET', `/api/cabrillo/${up.id}`);
     node.dataset.cabrillo = up.id;
+    node.dataset.logContest = (s.contest || '').trim().toUpperCase();
+    node.dataset.logFirst = s.first || '';
+    node.dataset.logLast = s.last || '';
     fillStation(node, s);
     st.className = 'cab-status ok';
     const b = s.position_best || {};
@@ -354,6 +397,38 @@ function readStations() {
   }).filter((s) => s.call);
 }
 
+/* ------------------------------------------------------------------ log checks */
+// CONTEST: values from the WWROF Cabrillo 3.0 header examples (wwrof.org/cabrillo/cabrillo-v3-header/, read
+// 2026-12-10). The tag is free text, so it is only checked for these contests; dates are checked for every contest.
+const CABRILLO_TAG = {'cqww-cw': 'CQ-WW-CW', 'cqww-ssb': 'CQ-WW-SSB', 'cqww-rtty': 'CQ-WW-RTTY',
+  'cqwpx-cw': 'CQ-WPX-CW', 'cqwpx-ssb': 'CQ-WPX-SSB', 'cqwpx-rtty': 'CQ-WPX-RTTY', 'arrldx-cw': 'ARRL-DX-CW',
+  'arrldx-ssb': 'ARRL-DX-SSB', 'ss-cw': 'ARRL-SS-CW', 'ss-ssb': 'ARRL-SS-SSB', 'naqp-cw': 'NAQP-CW',
+  'naqp-ssb': 'NAQP-SSB', 'naqp-rtty': 'NAQP-RTTY', 'iaru-hf': 'IARU-HF', 'arrl160': 'ARRL-160', 'arrl10': 'ARRL-10',
+  'cq160-cw': 'CQ-160-CW'};
+const utc = (s) => new Date(String(s).replace(' ', 'T').replace(/Z?$/, 'Z'));
+
+function logProblems(c) {
+  // Logs made for another contest than the one chosen, or for different contests: [sentence, ...].
+  const out = [];
+  const want = CABRILLO_TAG[c.id.replace(/-\d{4}(-\d\d)?$/, '')];
+  const logs = $$('.station').filter((n) => n.dataset.cabrillo && $('.call', n).value.trim())
+    .map((n) => ({call: $('.call', n).value.trim().toUpperCase(), tag: n.dataset.logContest || '',
+      first: n.dataset.logFirst, last: n.dataset.logLast}));
+  const start = utc(c.start), end = utc(c.end);
+  for (const l of logs) {
+    if (l.first && l.last && (utc(l.first) > end || utc(l.last) < start)) {
+      out.push(`${l.call}'s log has no QSOs in ${c.name} (${c.start.slice(0, 10)}): its QSOs run from ${fmtDate(l.first)} to ${fmtDate(l.last)} UTC.`);
+    } else if (want && l.tag && l.tag !== want) {
+      out.push(`${l.call}'s log says CONTEST: ${l.tag}, not ${want} (${c.name}).`);
+    }
+  }
+  const tags = [...new Set(logs.map((l) => l.tag).filter(Boolean))];
+  if (tags.length > 1) {
+    out.push('The logs are from different contests: ' + tags.map((t) => `${t} (${logs.filter((l) => l.tag === t).map((l) => l.call).join(', ')})`).join('; ') + '.');
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ jobs */
 async function runJob() {
   const out = $('#run-status');
@@ -365,6 +440,13 @@ async function runJob() {
   if (!regions.length && !logsOnly) { out.className = 'status bad'; out.textContent = 'Choose at least one skimmer region.'; return; }
   if (!c || !(c.ready || logsOnly)) { out.className = 'status bad'; out.textContent = 'Choose a contest that has all its RBN data.'; return; }
   if (!stations.length) { out.className = 'status bad'; out.textContent = 'Enter at least one call.'; return; }
+  const problems = logProblems(c);
+  if (problems.length && !window.confirm(problems.join('\n\n') + '\n\nRun the comparison anyway? QSOs outside the ' +
+    'contest period are left out of the log analysis.')) {
+    out.className = 'status bad';
+    out.textContent = 'Not run: ' + problems.join(' ');
+    return;
+  }
   const noLog = stations.filter((s) => !s.cabrillo).map((s) => s.call);
   if (logsOnly && noLog.length) {
     out.className = 'status bad';
@@ -518,6 +600,7 @@ async function start() {
   await refreshUsage();
   $('#contest').addEventListener('change', contestChanged);
   $('#rbn-files').addEventListener('change', (e) => { uploadRbn(Array.from(e.target.files)); e.target.value = ''; });
+  $('#cty-file').addEventListener('change', (e) => { if (e.target.files[0]) uploadCty(e.target.files[0]); e.target.value = ''; });
   $('#add-station').addEventListener('click', () => addStation());
   $('#run').addEventListener('click', runJob);
   $('#new-comparison').addEventListener('click', newComparison);

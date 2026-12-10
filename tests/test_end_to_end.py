@@ -408,7 +408,7 @@ def test_two_logs_score_race_and_takeaways(tmp_path):
     names = [b[1] for b in blocks if b[0] == "fig"]
     assert names.index("score_race") < names.index("score_gap") < names.index("log_activity")
     text = _text(r)
-    assert "Score (rescored)" in str([b for b in blocks if b[0] == "table"])
+    assert "Score" in str([b for b in blocks if b[0] == "table"])
     assert "From the logs." in text and "ahead of" in text and "Off the air" in text
     assert "search and pounce gave" in text and "N2IC made" in text
     out = outputs.build(r, ["pdf", "html", "xlsx"], tmp_path, "t")
@@ -437,7 +437,7 @@ def test_three_logs_all_compared_with_the_reference(tmp_path):
     tables = str([x for x in blocks if x[0] == "table"])
     assert "Score vs N2IC" in tables and "K1DG" in tables and "K3LR" in tables
     text = _text(r)
-    assert "Rescored, the finishing order was" in text and "Against the reference, N2IC" in text
+    assert "Scored from the logs:" in text and "Against the reference, N2IC" in text
     out = outputs.build(r, ["html"], tmp_path, "t")
     page = out["html"].read_text()
     for kind in ("race", "gap", "activity"):
