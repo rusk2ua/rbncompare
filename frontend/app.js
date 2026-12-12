@@ -287,6 +287,17 @@ function addStation(prefill) {
   $('.remove', node).addEventListener('click', () => { node.remove(); renumber(); });
   $('.cab', node).addEventListener('change', (e) => e.target.files[0] && uploadCabrillo(node, e.target.files[0]));
   $('.call', node).addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s/g, ''); });
+  // A row keeps its log only while the call is that log's station: retyping the call for another station drops it,
+  // so the new station's own log can be uploaded or offered from the public logs.
+  $('.call', node).addEventListener('change', (e) => {
+    const was = node.dataset.logCall;
+    const now = e.target.value.trim().toUpperCase();
+    if (!node.dataset.cabrillo || !was || !now || sameStation(now, was)) return;
+    dropLog(node);
+    const st = $('.cab-status', node);
+    st.className = 'cab-status';
+    st.textContent = `${was}'s log was removed from this row, since the call is now ${now}.`;
+  });
   $('.pos-grid', node).addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\s/g, ''); });
   updateStationFields(node);
   if (prefill) fillStation(node, prefill);
@@ -375,6 +386,16 @@ async function uploadCabrillo(node, file) {
     st.textContent = e.message;
   }
   refreshUsage();
+}
+
+function sameStation(a, b) {
+  // K2XYZ and K2XYZ/P (or W1/K2XYZ) are the same station; another call is not.
+  return a === b || a.split('/').includes(b) || b.split('/').includes(a);
+}
+
+function dropLog(node) {
+  for (const k of ['cabrillo', 'logContest', 'logFirst', 'logLast', 'logCall', 'logModes']) delete node.dataset[k];
+  $('.cab', node).value = '';
 }
 
 function useLog(node, s, from) {
@@ -471,8 +492,7 @@ function logProblems(c) {
   }
   for (const l of logs) {
     // A log for another station (CALLSIGN: header) would screen this station's spots against someone else's QSOs.
-    const parts = (x) => x.split('/');
-    if (l.logCall && l.logCall !== l.call && !parts(l.logCall).includes(l.call) && !parts(l.call).includes(l.logCall)) {
+    if (l.logCall && !sameStation(l.call, l.logCall)) {
       out.push(`The log in ${l.call}'s row is for ${l.logCall} (CALLSIGN: ${l.logCall}), so ${l.call} would be shown ` +
         `with ${l.logCall}'s QSOs` + (c.logs_only ? '.' : ', and its spots checked against them.'));
     }

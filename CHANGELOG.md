@@ -10,6 +10,7 @@
 - Europe ranks in the take-aways ("rank 2 of 4") count only stations that were spotted.
 - In the web page, the reach map's Station list offers only stations with spots.
 - Before a run, the form warns when an uploaded log's CALLSIGN: is another station's, which can happen when a call is retyped in a row that already has a log. It also warns when a log is all phone in a contest compared with the RBN.
+- Retyping a station's call for another station now removes that row's log, with a note in the row. Before, the log stayed: a row that had AA4NC's public log, retyped as K1TO, kept AA4NC's log, so the public-log offer skipped K1TO. A portable form of the same call (K2XYZ/P) keeps the log.
 
 ## 2026.12.10 (sponsors' public logs)
 
