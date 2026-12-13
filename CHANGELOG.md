@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.12 (2025 CQ WW validation rerun)
+
+- The 2025 CQ WW CW (ND3T, W1KM, K5GN, AA4NC) and SSB (K1LZ, N2IC, W9RE, K5TR) validation runs were repeated with the current code. The RBN results are unchanged. Two rescored scores moved because KG4 calls other than KG4 plus two letters now look up as the USA, not Guantanamo Bay: K5GN 8,160,125 to 8,119,730 (KG4W, KG4EXY, KG4USN), now within 0.02% of its claimed score, and N2IC SSB 6,778,400 to 6,753,140 (KG4W). Against the official results (cqww.com), K5GN now has five more countries than the official count before log checking, not eight. The four SSB logs rescore 0 to 0.5% under their claimed scores, not 1.1 to 1.5%; that figure came from before CTY-3534 was bundled. The README and methodology now say so.
+
 ## 2026.12.12 (NAQP scoring checked against the rules)
 
 NAQP publishes no logs, so its scoring was checked rule by rule against the 2026 rules (ncjweb.com/NAQP-Rules.pdf) and hand-worked tests were added for each case. Four rules weren't applied before:
