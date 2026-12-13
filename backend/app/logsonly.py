@@ -172,7 +172,9 @@ def rescoring_text(meta):
     if kind == "naqp":
         return ("<b>Scoring.</b> NAQP rules: 1 point per QSO, with a North American station at one end. Multipliers: "
                 "the 50 states, DC, the 13 Canadian provinces and territories, and other North American countries, "
-                "each once per band. Dupes (the same call on the same band) score nothing.")
+                "each once per band. Dupes (the same call on the same band) score nothing. Single ops count only their "
+                "first 10 hours of operating (off time is 30 minutes or more with no QSO); a multi-two transmitter's "
+                "QSOs on another band within 10 minutes of its first QSO on a band don't count.")
     if kind == "ss":
         return ("<b>Scoring.</b> Sweepstakes rules: 2 points per QSO, each station once whatever the band. "
                 "Multipliers: the 85 ARRL and RAC sections, once in the contest. QSOs after 24 hours of operating "

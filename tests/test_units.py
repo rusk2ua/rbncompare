@@ -839,6 +839,79 @@ def test_naqp_dx_station_scores_only_north_america():
     assert (s["points"], s["mult_naqp"], s["score"]) == (1, 1, 1)
 
 
+def _naqp_log(lines, contest_id="naqp-cw-2026", me="K2XYZ", head="", bands=None):
+    import pandas as pd
+    import logstats
+    h = f"START-OF-LOG: 3.0\nCALLSIGN: {me}\n{head}".encode()
+    log = cabrillo.parse(h + "\n".join(lines).encode() + b"\nEND-OF-LOG:\n")
+    c = {"id": contest_id, "bands": bands or ["160m", "80m", "40m", "20m", "15m", "10m"]}
+    a, b = pd.Timestamp("2026-11-28 18:00"), pd.Timestamp("2026-11-29 06:00")
+    q, rules = logstats.enrich(log["qsos"], me, c, a, b, log["header"])
+    return q, logstats.summary(me, q, rules, a, b)
+
+
+def test_naqp_dxcc_prefix_location_is_the_multiplier():
+    """NAQP rule 11: other North American entities are logged by their standard DXCC prefix in the received location,
+    and that is the multiplier even when the call looks up as the USA (W1ABC in Puerto Rico). KH6 and KL7 as a location
+    are Hawaii and Alaska, the same multipliers as HI and AK. A /MM or /AM station scores the QSO but is no multiplier,
+    whatever it sends. A non-North American prefix (DL) is no multiplier. On 20m: KP4, HI, AK, then W1DEF/MM and
+    G4XYZ (DL received). Six points; KP4, HI and AK are three multipliers."""
+    qs = [("14025", "W1ABC", "KP4"), ("14026", "KH6XX", "KH6"), ("14027", "AL1A", "KL7"), ("14028", "KH6YY", "HI"),
+          ("14029", "W1DEF/MM", "MA"), ("14030", "G4XYZ", "DL")]
+    _, s = _naqp_log([f"QSO: {f} CW 2026-11-28 19{i:02d} K2XYZ RUS NY {c} BOB {x}" for i, (f, c, x) in enumerate(qs)])
+    assert (s["points"], s["mult_naqp"], s["score"]) == (6, 3, 18)
+
+
+def test_naqp_province_aliases_and_dupes():
+    """NAQP rules 11, 12: Labrador (LB) and NF are Newfoundland-Labrador; PQ is Quebec. Each station once per band:
+    VE1AA again on 20m is a dupe, on 40m it counts again, with its multiplier again (multipliers count per band).
+    20m: VO2AA LB, VO1AA NF (both NL), VE2AA PQ, VE1AA NS, VE1AA NS (dupe); 40m: VE1AA NS. Five points; NL, QC, NS on
+    20m and NS on 40m are four multipliers."""
+    qs = [("14025", "VO2AA", "LB"), ("14026", "VO1AA", "NF"), ("14027", "VE2AA", "PQ"), ("14028", "VE1AA", "NS"),
+          ("14029", "VE1AA", "NS"), ("7025", "VE1AA", "NS")]
+    _, s = _naqp_log([f"QSO: {f} CW 2026-11-28 19{i:02d} K2XYZ RUS NY {c} BOB {x}" for i, (f, c, x) in enumerate(qs)])
+    assert (s["points"], s["mult_naqp"], s["dupes"]) == (5, 4, 1)
+
+
+def test_naqp_rtty_has_no_160m():
+    """NAQP rule 8: no 160 meters in the RTTY contest (the calendar's bands). The 160m QSO scores nothing and adds no
+    multiplier; the 80m one counts."""
+    lines = ["QSO: 1805 RY 2026-11-28 1900 K2XYZ RUS NY K1ABC BOB MA",
+             "QSO: 3585 RY 2026-11-28 1901 K2XYZ RUS NY K1ABC BOB MA"]
+    _, s = _naqp_log(lines, "naqp-rtty-2026", bands=["80m", "40m", "20m", "15m", "10m"])
+    assert (s["points"], s["mult_naqp"]) == (1, 1)
+
+
+def test_naqp_single_op_10_hours():
+    """NAQP 5.A.v: single ops may operate 10 of the 12 hours; off time is a gap of at least 31 minutes between QSOs.
+    QSOs every 20 minutes from 1800Z use 1 + 20 x 29 = 581 minutes by the 30th; the 31st is past 600 and doesn't
+    count. A multi-two log (CATEGORY-OPERATOR: MULTI-OP) may operate all 12 hours."""
+    import pandas as pd
+    t = pd.date_range("2026-11-28 18:00", periods=31, freq="20min")
+    lines = [f"QSO: 14025 CW {x:%Y-%m-%d %H%M} K2XYZ RUS NY K{i}ABC BOB MA" for i, x in enumerate(t)]
+    q, s = _naqp_log(lines)
+    assert s["points"] == 30 and q.late.tolist() == [False] * 30 + [True]
+    q, s = _naqp_log(lines, head="CATEGORY-OPERATOR: MULTI-OP\nCATEGORY-TRANSMITTER: TWO\n")
+    assert s["points"] == 31
+
+
+def test_naqp_multi_two_band_change_rule():
+    """NAQP 5.C.vi: from the first QSO on a band, a multi-two transmitter may not change band for 10 full minutes;
+    QSOs on another band before then don't count. Transmitter 0: 20m at 1900, 40m at 1905 (5 minutes, doesn't count),
+    40m at 1910 (10 minutes, counts; 40m from now), 20m at 1915 (doesn't count). Transmitter 1 is on 15m at 1901 and
+    1902 and isn't held back by transmitter 0. A log with no transmitter numbers counts in full."""
+    import logstats
+    rows = [("14025", "1900", "K1AA", 0), ("7025", "1905", "K1BB", 0), ("7026", "1910", "K1CC", 0),
+            ("14026", "1915", "K1DD", 0), ("21025", "1901", "K1EE", 1), ("21026", "1902", "K1FF", 1)]
+    head = "CATEGORY-OPERATOR: MULTI-OP\nCATEGORY-TRANSMITTER: TWO\n"
+    q, s = _naqp_log([f"QSO: {f} CW 2026-11-28 {t} K2XYZ RUS NY {c} BOB MA {tx}" for f, t, c, tx in rows], head=head)
+    assert dict(zip(q.call, q.late)) == {"K1AA": False, "K1BB": True, "K1CC": False, "K1DD": True, "K1EE": False,
+                                         "K1FF": False}
+    assert s["points"] == 4
+    q, s = _naqp_log([f"QSO: {f} CW 2026-11-28 {t} K2XYZ RUS NY {c} BOB MA" for f, t, c, _ in rows], head=head)
+    assert s["points"] == 6 and not logstats.naqp_m2_counted(q).eq(False).any()
+
+
 def test_sweepstakes_scoring_by_hand():
     """Sweepstakes (2.2, 5.1, 5.2): each station once whatever the band, 2 points; sections once in the contest.
     K1ABC CT on 20m, W1AW CT, VE3ABC ONE, K1ABC again on 40m (dupe), KL7AA AK, DL1ABC (not W/VE, no section).

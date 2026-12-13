@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.12 (NAQP scoring checked against the rules)
+
+NAQP publishes no logs, so its scoring was checked rule by rule against the 2026 rules (ncjweb.com/NAQP-Rules.pdf) and hand-worked tests were added for each case. Four rules weren't applied before:
+
+- Single ops (SO and SOA) count only their first 10 hours of operating (rules 5.A.v and 5.B.v). Off time is a gap where the QSOs either side are at least 31 minutes apart, as in Sweepstakes. Before, every QSO in the 12 hours counted. A log with no CATEGORY-OPERATOR is treated as a single op.
+- A multi-two transmitter may not change band for 10 full minutes after its first QSO on a band, and QSOs on the other band before then don't count (5.C.vi). This uses the Cabrillo transmitter number; a log without one is counted in full.
+- QSOs on bands the contest doesn't use score nothing: no 160 m in NAQP RTTY (rule 8), and no WARC bands in any NAQP.
+- A North American entity logged by its DXCC prefix counts as that multiplier even when the call looks up as the USA or Canada, as rule 11 asks (W1ABC operating from Puerto Rico and sending KP4). KH6 and KL7 sent as a location count as Hawaii and Alaska. Maritime and aeronautical mobiles (/MM, /AM) are never a multiplier (rule 11).
+
 ## 2026.12.10 (phone logs in mixed-mode contests)
 
 - A station whose log is all phone (Cabrillo mode PH or FM) is no longer dropped without explanation in contests compared with the RBN. The RBN doesn't spot voice, so such a station has no spots.

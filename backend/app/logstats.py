@@ -18,9 +18,15 @@ sponsors' rules (checked 2026-12-09):
     continent, other country 1 (2), but 2 (4) between countries in North America; same country 1 on any band. WPX
     RTTY (cqwpxrtty.com/rules.htm): other continent 3 (6 on 40 and 80), same continent 2 (4), same country 1 (2).
     Multipliers (V.C): prefixes, once in the contest whatever the band (wpx_prefix).
-  NAQP CW, SSB and RTTY (ncjweb.com/NAQP-Rules.pdf, 2026 rules, read 2026-12-10): 1 point per valid QSO, which must
-    have a North American station at one end (rules 3, 12); multipliers (11) are the 50 states, DC, the 13 Canadian
-    provinces and territories, and other North American DXCC entities, each once per band. Hawaii is North American.
+  NAQP CW, SSB and RTTY (ncjweb.com/NAQP-Rules.pdf, 2026 rules as printed in NCJ October/November 2025, read again
+    2026-12-12): 1 point per valid QSO, which must have a North American station at one end (rules 3, 12); each
+    station once per band (12). Multipliers (11) are the 50 states (with Alaska and Hawaii), DC, the 13 Canadian
+    provinces and territories (Labrador is part of Newfoundland-Labrador), and other North American DXCC entities,
+    logged by their standard DXCC prefix, each once per band; Hawaii is North American (3). Non-North American
+    countries and maritime and aeronautical mobiles score the QSO but no multiplier. Bands 160 to 10 m, no 160 m in
+    RTTY (8). Single ops (SO and SOA) may operate 10 of the 12 hours; a gap counts as off time when the QSOs either
+    side are at least 31 minutes apart (5.A.v, 5.B.v). Multi-two: after the first QSO on a band, a transmitter may not
+    change band for 10 full minutes, and QSOs on the other band before then don't count (5.C.vi).
   ARRL Sweepstakes CW and Phone (arrl.org/sweepstakes, rules version 2.2, read 2026-12-10): W/VE stations work only
     W/VE (2.1), each station once whatever the band (2.2), 2 points per QSO (5.1); multipliers are the 85 ARRL/RAC
     sections, once in the contest (5.2). QSOs after 24 hours of operating don't count (1.1, 1.2): a gap counts as off
@@ -76,7 +82,10 @@ MULT_ONE = {"zone": "zone", "country": "country", "qth": "W/VE QTH", "dxcc": "DX
             "naqp": "multiplier", "section": "section"}
 LOW_BANDS = {"160m", "80m", "40m"}
 NAQP_CANADA = {"BC", "AB", "SK", "MB", "ON", "QC", "NB", "NS", "PE", "NL", "YT", "NT", "NU"}
-NAQP_ALIASES = {"NF": "NL", "PEI": "PE", "NWT": "NT", "LB": "NL", "PQ": "QC", "QUE": "QC", "YK": "YT"}
+NAQP_ALIASES = {"NF": "NL", "PEI": "PE", "NWT": "NT", "LB": "NL", "PQ": "QC", "QUE": "QC", "YK": "YT",
+                "KH6": "HI", "KL7": "AK", "KL": "AK"}
+NAQP_SO_HOURS = 10      # NAQP 5.A.v, 5.B.v: single ops may operate 10 of the 12 hours
+NAQP_M2_BAND_MIN = 10   # NAQP 5.C.vi: a multi-two transmitter stays on a band 10 full minutes from its first QSO there
 SS_ALIASES = {"GTA": "GH", "NT": "TER", "YT": "TER", "NU": "TER", "NWT": "TER"}
 SS_HOURS = 24
 CONTINENTS = ["EU", "NA", "AS", "SA", "AF", "OC"]
@@ -203,10 +212,16 @@ def classify_run(q):
     return run
 
 
-def enrich(log, mycall, contest, start, end):
-    """The log's QSOs in the contest period, sorted, with entity, points, dupes, new multipliers and run flag."""
+def enrich(log, mycall, contest, start, end, header=None):
+    """The log's QSOs in the contest period, sorted, with entity, points, dupes, new multipliers and run flag.
+    `header` (the Cabrillo header tags) gives the entry category where the rules depend on it (NAQP time limits)."""
     use_cty(start)
     rules = rules_for(contest["id"])
+    if rules and rules.get("kind") == "naqp":
+        h = header or {}
+        rules = dict(rules, bands=contest.get("bands"),
+                     operator=h.get("CATEGORY-OPERATOR", "").strip().upper(),
+                     transmitter=h.get("CATEGORY-TRANSMITTER", "").strip().upper())
     q = log[(log.time >= start) & (log.time < end) & log.band.notna()].sort_values("time", kind="stable")
     q = q.reset_index(drop=True)
     me = entity(mycall)
@@ -316,10 +331,17 @@ def _wpx(q, ents, me, rules):
     return q, rules
 
 
-def _naqp_mult(r, e):
-    """The NAQP multiplier for a QSO: the state or province received, else the North American DXCC entity."""
+def _naqp_mult(r, e, call=""):
+    """The NAQP multiplier for a QSO (rule 11): the state or province received; else the North American DXCC entity
+    whose standard prefix was received (W1ABC in Puerto Rico sends KP4); else the North American entity of the call.
+    Maritime and aeronautical mobiles are no multiplier."""
+    if call.upper().endswith(("/MM", "/AM")):
+        return None
     loc = NAQP_ALIASES.get(r[-1], r[-1]) if r else ""
     if loc in STATES or loc in ("AK", "HI") or loc in NAQP_CANADA:
+        return loc
+    le = entity(loc) if re.fullmatch(r"[A-Z0-9]{1,4}", loc) else None
+    if le and le[0] == loc and le[3] == "NA" and le[0] not in WVE:
         return loc
     if e and e[0] in ("KH6", "KL"):
         return {"KH6": "HI", "KL": "AK"}[e[0]]
@@ -328,22 +350,54 @@ def _naqp_mult(r, e):
     return None
 
 
+def naqp_m2_counted(q):
+    """True for the QSOs a multi-two log may count (NAQP 5.C.vi): starting with its first QSO on a band, a transmitter
+    may not change band for 10 full minutes, and QSOs it makes on another band before then don't count. Each
+    transmitter (the Cabrillo transmitter number) is followed on its own; a log without them is counted in full."""
+    out = pd.Series(True, index=q.index)
+    if "tx" not in q or q.tx.isna().all():
+        return out
+    for _, x in q.groupby(q.tx.fillna(-1)):
+        band = since = None
+        for i, b, t in zip(x.index, x.band, x.time.dt.floor("min")):
+            if band is None:
+                band, since = b, t
+            elif b == band:
+                continue
+            elif (t - since) >= pd.Timedelta(minutes=NAQP_M2_BAND_MIN):
+                band, since = b, t
+            else:
+                out[i] = False
+    return out
+
+
 def _naqp(q, ents, me, rules):
     na = lambda e: bool(e) and (e[3] == "NA" or e[0] == "KH6")
     i_na = na(me)
     ok = pd.Series([bool(e) and not d and (i_na or na(e)) for e, d in zip(ents, q.dupe)], index=q.index)
+    bands = rules.get("bands")
+    if bands:
+        ok &= q.band.isin(bands)    # rule 8: no 160 m in RTTY
+    q["late"] = False
+    op = rules.get("operator", "")
+    if op == "MULTI-OP":
+        if rules.get("transmitter") == "TWO":
+            q["late"] = ~naqp_m2_counted(q)
+    else:   # single ops, and logs that don't say (Cabrillo's default category here is single op)
+        q["late"] = ~pd.Series(ss_counted(q.time, NAQP_SO_HOURS), index=q.index)
+    ok &= ~q.late
     q["pts"] = np.where(ok, 1, 0)
-    q["naqp"] = [_naqp_mult(r, e) for r, e in zip(q.rcvd, ents)]
+    q["naqp"] = [_naqp_mult(r, e, c) for r, e, c in zip(q.rcvd, ents, q.call)]
     w = q[ok & q.naqp.notna()]
     q["new_naqp"] = False
     q.loc[w.index, "new_naqp"] = ~w.duplicated(["band", "naqp"])
     return q, rules
 
 
-def ss_counted(times):
-    """True for the QSOs inside the first 24 hours of operating (Sweepstakes 1.1, 1.2). Operating time runs from the
-    first QSO; a gap between QSOs at least 31 minutes apart (30 empty minutes) is off time, and the QSO minute after
-    it starts operating again."""
+def ss_counted(times, hours=SS_HOURS):
+    """True for the QSOs inside the first `hours` of operating (Sweepstakes 1.1, 1.2: 24; NAQP single ops 5.A.v: 10).
+    Operating time runs from the first QSO; a gap between QSOs at least 31 minutes apart (30 empty minutes) is off
+    time, and the QSO minute after it starts operating again."""
     t = pd.Series(times).dt.floor("min").reset_index(drop=True)
     used, out, prev = 0.0, [], None
     for x in t:
@@ -352,7 +406,7 @@ def ss_counted(times):
             used += 1 if d >= 31 else d
         else:
             used = 1
-        out.append(used <= SS_HOURS * 60)
+        out.append(used <= hours * 60)
         prev = x
     return out
 
@@ -543,7 +597,7 @@ def analyze(stations, contest, start, end):
         log = s.get("log")
         if log is None or not len(log) or "call" not in log:
             continue
-        q, rules = enrich(log, call, contest, start, end)
+        q, rules = enrich(log, call, contest, start, end, s.get("log_header"))
         if not len(q):
             continue
         S.append(summary(call, q, rules, start, end, s.get("log_header")))
