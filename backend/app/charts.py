@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import contests  # noqa: E402
 import maps  # noqa: E402
 
 # Station colors in entry order (validated: CVD and normal-vision separation pass for adjacent slots; every chart
@@ -25,6 +26,12 @@ plt.rcParams.update({
     "ytick.color": MUTED, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
     "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False, "figure.dpi": 150,
     "savefig.bbox": "tight", "savefig.facecolor": "white"})
+
+
+def top_down(bands):
+    """Bands in the order a chart lists them from top to bottom: 10 m at the top and 160 m at the bottom, the usual
+    convention."""
+    return sorted(bands, key=contests.BAND_ORDER.index, reverse=True)
 
 
 def style(calls):
@@ -50,7 +57,7 @@ def fixed_effects(T, meta):
     if fe.empty:
         return None
     sty = style(meta["calls"])
-    bands = [b for b in meta["bands"] if b in set(fe.band)]
+    bands = top_down([b for b in meta["bands"] if b in set(fe.band)])
     rows = []
     for b in bands:
         for _, r in fe[fe.band == b].iterrows():
@@ -114,7 +121,7 @@ def timeline(T, meta):
         return None
     sty = style(meta["calls"])
     heard = [c for c in meta["heard"] if (seg.call == c).any()]
-    used = {c: [b for b in meta["bands"] if ((seg.call == c) & (seg.band == b)).any()] for c in heard}
+    used = {c: top_down([b for b in meta["bands"] if ((seg.call == c) & (seg.band == b)).any()]) for c in heard}
     fig, axes = plt.subplots(len(heard), 1, figsize=(7.4, 0.3 * sum(len(v) + 1 for v in used.values()) + 0.9),
                              sharex=True, squeeze=False, gridspec_kw={"height_ratios": [len(used[c]) + 0.6 for c in heard]})
     for ax, c in zip(axes[:, 0], heard):
@@ -446,7 +453,7 @@ def infographic(T, meta, findings):
             ax.text(x, 0.42, "not spotted", fontsize=9.5, color=MUTED, transform=ax.transAxes)
     ax = fig.add_subplot(gs[2])
     if len(fe):
-        rows = [r for b in meta["bands"] for _, r in fe[fe.band == b].iterrows()]
+        rows = [r for b in top_down(meta["bands"]) for _, r in fe[fe.band == b].iterrows()]
         for i, r in enumerate(rows):
             y = len(rows) - 1 - i
             col, mk = sty[r.station]
@@ -606,7 +613,7 @@ def log_activity(T, meta):
     if a is None or not len(a):
         return None
     calls = [c for c in meta["calls"] if c in set(a.call)]
-    bands = [b for b in meta["bands"] if b in set(a.band)][::-1]
+    bands = top_down([b for b in meta["bands"] if b in set(a.band)])[::-1]   # bottom up: row 0 is the lowest band
     sty = style(meta["calls"])
     fig, axes = plt.subplots(len(calls), 1, figsize=(7.6, 0.35 + (0.32 * len(bands) + 0.45) * len(calls)),
                              sharex=True, squeeze=False)
@@ -661,7 +668,7 @@ def score_gap(T, meta):
     a, b = pair[0], pair[1][0]
     import logstats
     lb, q = T["log_bands"], T["log_qsos"]
-    bands = [x for x in meta["bands"] if x in set(lb.band)]
+    bands = top_down([x for x in meta["bands"] if x in set(lb.band)])
     mtypes = [m for m in logstats.MTYPES if f"mult_{m}" in lb]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 0.9 + 0.42 * len(bands)), sharey=True)
     ya = np.arange(len(bands))[::-1]
@@ -712,7 +719,7 @@ def score_gap_many(T, meta, a, others):
     """Three or more scored logs: by band, the reference's lead in multipliers and in QSO points over each other
     station (one bar per station, in its color)."""
     lb = T["log_bands"]
-    bands = [x for x in meta["bands"] if x in set(lb.band)]
+    bands = top_down([x for x in meta["bands"] if x in set(lb.band)])
     sty = style(meta["calls"])
     k = len(others)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 1.0 + (0.18 * k + 0.22) * len(bands)), sharey=True)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.12 (band order in figures and tables)
+
+- Every figure that lists bands down the page now puts 10 m at the top and 160 m at the bottom, in the PDF, the web page and the PNG, for every contest and comparison. Before, these figures put 160 m at the top:
+  - when and where each station was spotted (band segments)
+  - each station's signal by band (fixed-effects model), and the same chart in the PNG summary
+  - where the score difference came from, band by band (two logs or more), in the PDF and the interactive web chart
+  - each station's weekend from its log (QSOs per 10 minutes on each band), in the PDF and the interactive web chart
+- Tables with a row per band now list 10 m first and 160 m last too: signal by band and region, signal and QSOs band by band, the log against the RBN, skimmers by region, share of active skimmers, and Appendix A's spot summary.
+- Figures and tables that run bands across the page (CQ time by band, the signal by receive region, how often each station was near the decode floor) keep 160 m on the left. The Excel and CSV downloads are unchanged.
+
 ## 2026.12.12 (2025 CQ WW validation rerun)
 
 - The 2025 CQ WW CW (ND3T, W1KM, K5GN, AA4NC) and SSB (K1LZ, N2IC, W9RE, K5TR) validation runs were repeated with the current code. The RBN results are unchanged. Two rescored scores moved because KG4 calls other than KG4 plus two letters now look up as the USA, not Guantanamo Bay: K5GN 8,160,125 to 8,119,730 (KG4W, KG4EXY, KG4USN), now within 0.02% of its claimed score, and N2IC SSB 6,778,400 to 6,753,140 (KG4W). Against the official results (cqww.com), K5GN now has five more countries than the official count before log checking, not eight. The four SSB logs rescore 0 to 0.5% under their claimed scores, not 1.1 to 1.5%; that figure came from before CTY-3534 was bundled. The README and methodology now say so.

@@ -258,8 +258,9 @@ def signal_rows(T, ctx):
     a = p[0]
     lb = T["log_bands"].set_index(["call", "band"])
     r = _fmt()
+    import charts
     rows, notes = [], []
-    for band in ctx.meta["bands"]:
+    for band in charts.top_down(ctx.meta["bands"]):   # 10 m first, as in the figures
         if (a, band) not in lb.index or not any((b, band) in lb.index for b in p[1]):
             continue
         _, eff = ctx.effects(band, "EU")

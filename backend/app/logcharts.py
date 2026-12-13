@@ -29,7 +29,7 @@ def data(T, meta):
     start, end = pd.Timestamp(meta["start"]), pd.Timestamp(meta["end"])
     calls = [c for c in meta["calls"] if c in set(a.call)]
     sty = charts.style(meta["calls"])
-    bands = [b for b in meta["bands"] if b in set(a.band)]
+    bands = charts.top_down([b for b in meta["bands"] if b in set(a.band)])   # drawn top to bottom: 10 m first
     d = {"start": int(start.value // 10**6), "end": int(end.value // 10**6), "calls": calls,
          "colors": {c: sty[c][0] for c in calls}, "bands": bands, "ref": None, "others": []}
     p = charts.log_ref(T)

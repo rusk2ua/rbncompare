@@ -1006,3 +1006,51 @@ def test_unspotted_stations_sentence():
                                       "they appear only in the log results. Not spotted in the contest window: W1AW.")
     assert narrative.unspotted({"not_heard": ["W1AW"]}, " by the skimmers chosen") == (
         "Not spotted in the contest window by the skimmers chosen: W1AW.")
+
+
+def _bands_top_down(ax):
+    """The band labels on a chart's y axis, read from top to bottom."""
+    ticks = sorted(zip(ax.get_yticks(), [t.get_text() for t in ax.get_yticklabels()]), reverse=True)
+    return [lab.split()[0] for _, lab in ticks if lab]
+
+
+def test_band_figures_put_10m_at_the_top_and_160m_at_the_bottom(monkeypatch):
+    """Every figure that lists bands down the page lists them 10 m first and 160 m last, whatever the contest: the
+    RBN band figures, the infographic, the log figures and the interactive log charts' band order."""
+    import pandas as pd
+    import charts
+    import contests
+    import logcharts
+    import logsonly
+    monkeypatch.setattr(charts, "png", lambda fig: fig)
+    assert charts.top_down(["160m", "80m", "40m", "20m", "15m", "10m"]) == ["10m", "15m", "20m", "40m", "80m", "160m"]
+    assert charts.top_down(["20m", "160m", "10m"]) == ["10m", "20m", "160m"]
+    bands = ["160m", "80m", "40m", "20m", "15m", "10m"]
+    meta = {"calls": ["K1AA", "K2BB"], "heard": ["K1AA", "K2BB"], "bands": bands, "start": "2026-11-28T00:00",
+            "end": "2026-11-30T00:00", "contest": "Test", "reference": "K1AA"}
+    fe = pd.DataFrame([{"rx_region": "all", "band": b, "station": "K2BB", "vs": "K1AA", "db": 1.0, "se_db": 0.5,
+                        "spots_used": 100} for b in bands])
+    t0 = pd.Timestamp("2026-11-28T01:00")
+    seg = pd.DataFrame([{"call": c, "band": b, "start": t0 + pd.Timedelta(hours=i), "end": t0 + pd.Timedelta(hours=i, minutes=30)}
+                        for c in meta["calls"] for i, b in enumerate(bands)])
+    T = {"fixed_effects_snr": fe, "band_segments": seg}
+    assert _bands_top_down(charts.fixed_effects(T, meta).axes[0]) == bands[::-1]
+    for ax in charts.timeline(T, meta).axes:
+        assert _bands_top_down(ax) == bands[::-1]
+    T.update(station_totals=pd.DataFrame({"call": meta["calls"], "spots": [1, 1], "skimmers": [1, 1],
+                                          "category": ["", ""]}),
+             hourly_reach_allbands=pd.DataFrame(columns=["call", "hour", "skimmers"]))
+    info = charts.infographic(T, meta, [])
+    assert _bands_top_down(next(ax for ax in info.axes if any(" vs " in t.get_text() for t in ax.get_yticklabels()))) == bands[::-1]
+    # The log figures, from two made-up SSB logs on 40, 20 and 15 m
+    r = logsonly.run(contests.get("cqww-ssb-2025"), _ssb_stations())
+    T, meta = r["tables"], r["meta"]
+    want = ["15m", "20m", "40m"]
+    assert _bands_top_down(charts.score_gap(T, meta).axes[0]) == want
+    for ax in charts.log_activity(T, meta).axes:
+        assert _bands_top_down(ax) == want
+    assert logcharts.data(T, meta)["bands"] == want   # the interactive charts draw D.bands top to bottom
+    third = _ssb_stations()[1]
+    third["call"] = "W3CC"
+    r = logsonly.run(contests.get("cqww-ssb-2025"), _ssb_stations() + [third])
+    assert _bands_top_down(charts.score_gap(r["tables"], r["meta"]).axes[0]) == want

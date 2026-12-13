@@ -492,3 +492,30 @@ def test_mixed_log_sets_only_cw_against_spots():
     assert lv.qsos == len(cw[cw.band == "15m"]) and r["meta"]["log_voice_qsos"] == {"K1DG": 50}
     assert r["meta"]["voice_only"] == []
     assert "phone QSOs left out: K1DG 50" in _text(r)
+
+
+def test_band_tables_list_10m_first():
+    """Every report table with a row per band lists 10 m first and 160 m last, as the figures do: band by band, and
+    within each station in the tables listed station by station."""
+    import charts
+    import contests as cs
+    import re
+    import report
+    r = _run(FOUR())
+    blocks = report.build(r["tables"], r["meta"], charts.all_charts(r["tables"], r["meta"]))
+    rank = {b: i for i, b in enumerate(reversed(cs.BAND_ORDER))}
+    checked = 0
+    for _, head, rows, _w in [b for b in blocks if b[0] == "table" and "Band" in b[1]]:
+        col = head.index("Band")
+        if col == 0:
+            seq = [rank[x[0]] for x in rows if x[0]]
+            assert seq == sorted(seq), (head, [x[0] for x in rows])
+        else:
+            st, by = None, {}
+            for x in rows:
+                st = re.sub("<.*?>", "", x[0]) or st
+                by.setdefault(st, []).append(rank[x[col]])
+            for s, seq in by.items():
+                assert seq == sorted(seq) and len(set(seq)) == len(seq), (head, s, seq)
+        checked += 1
+    assert checked >= 3

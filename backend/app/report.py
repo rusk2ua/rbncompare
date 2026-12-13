@@ -30,6 +30,12 @@ def e(x):
     return html.escape(str(x), quote=False)
 
 
+def band_rank(bands):
+    """Sort keys for tables with a row per band: 10 m first and 160 m last, as in the figures (charts.top_down). Map
+    a band column through it as strings: a categorical column keeps its own category order when mapped."""
+    return {b: i for i, b in enumerate(charts.top_down(bands))}
+
+
 def hz(ts):
     return pd.Timestamp(ts).strftime("%H%MZ")
 
@@ -857,8 +863,8 @@ def log_vs_rbn_blocks(ctx, lv):
     T = ctx.T
     out = []
     order = {c: i for i, c in enumerate(ctx.meta["calls"])}
-    bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
-    lv = lv.assign(_c=lv.call.map(order), _b=lv.band.map(bo)).sort_values(["_c", "_b"])
+    bo = band_rank(ctx.meta["bands"])
+    lv = lv.assign(_c=lv.call.map(order), _b=lv.band.astype(str).map(bo)).sort_values(["_c", "_b"])
     q = T.get("log_qsos")
     runmin = {}
     if q is not None and q.run.notna().all():
@@ -906,7 +912,7 @@ def signal_section(ctx, figs):
                                                     "skimmers east and west of 100°W; JA = Japan; SA = South America. "
                                                     "A region is shown where both stations had at least 30 spots."))
     rows = []
-    for band in ctx.meta["bands"]:
+    for band in charts.top_down(ctx.meta["bands"]):
         d = ctx.fe[ctx.fe.band == band]
         for s in dict.fromkeys(d[d.rx_region == "all"].station):
             row = [band, f"<b>{e(s)}</b> vs {e(d.vs.iloc[0])}"]
@@ -1024,8 +1030,8 @@ def reach_section(ctx, figs):
     if len(sk):
         cols = [c for c in ["EU", "NA-E", "NA-W", "JA", "AS", "SA", "OC", "AF"] if c in sk.columns and c in ctx.regions]
         order = {c: i for i, c in enumerate(ctx.meta["calls"])}
-        bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
-        sk = sk.assign(_b=sk.band.map(bo), _c=sk.call.map(order)).sort_values(["_b", "_c"])
+        bo = band_rank(ctx.meta["bands"])
+        sk = sk.assign(_b=sk.band.astype(str).map(bo), _c=sk.call.map(order)).sort_values(["_b", "_c"])
         sh = T.get("skimmer_share")
         allsh = {} if sh is None or not len(sh) else \
             sh[sh.continent == "All"].set_index(["call", "band"]).share_pct.to_dict()
@@ -1060,7 +1066,7 @@ def share_table(ctx):
     v = sh.set_index(["call", "band", "continent"]).share_pct.to_dict()
     hrs = sh[sh.continent == "All"].set_index(["call", "band"]).hours.to_dict()
     order = {c: i for i, c in enumerate(ctx.meta["calls"])}
-    bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
+    bo = band_rank(ctx.meta["bands"])
     keys = sorted(hrs, key=lambda k: (bo.get(k[1], 99), order.get(k[0], 99)))
     rows = [[f"<b>{e(c)}</b>", b, n(hrs[(c, b)])] + [pct(v.get((c, b, k))) for k in conts] for c, b in keys]
     names = {"EU": "Europe", "NA": "N. America", "AS": "Asia", "SA": "S. America", "OC": "Oceania", "AF": "Africa"}
@@ -1146,8 +1152,8 @@ def appendices(ctx):
     T = ctx.T
     sb = T["station_band_summary"]
     order = {c: i for i, c in enumerate(ctx.meta["calls"])}
-    bo = {b: i for i, b in enumerate(ctx.meta["bands"])}
-    sb = sb.assign(_c=sb.call.map(order), _b=sb.band.map(bo)).sort_values(["_c", "_b"])
+    bo = band_rank(ctx.meta["bands"])
+    sb = sb.assign(_c=sb.call.map(order), _b=sb.band.astype(str).map(bo)).sort_values(["_c", "_b"])
     rows = [[e(r.call), r.band, n(r.spots), n(r.skimmers), n(r.eu_skimmers), n(r.ja_as_skimmers),
              f"{r.median_snr:.0f}", n(r.max_km) if pd.notna(r.max_km) else "–",
              f"{r.median_wpm:.0f}" if pd.notna(r.median_wpm) else "–"] for _, r in sb.iterrows()]
